@@ -8,7 +8,7 @@ import (
 	"github.com/pharma-crm-backend/pkg/utils"
 )
 
-// Role type slug'lari — roles.role_type va employees.role_type uchun umumiy lug'at.
+// Role type slugs — shared vocabulary for roles.role_type and employees.role_type.
 const (
 	RoleTypeHeadPharmacist       = "head_pharmacist"        // Заведующий
 	RoleTypePharmacist           = "pharmacist"             // Фармацевт
@@ -23,19 +23,33 @@ const (
 	RoleTypeTechnicalSupport     = "tech_support"           // Техподдержка
 	RoleTypeHeadPharmacistIntern = "head_pharmacist_intern" // Стажер заведующего
 	RoleTypePharmacyAssistant    = "pharmacy_assistant"     // Помощник фармацевта
-	RoleTypePharmacistAssistant  = "pharmacist_assistant"   // Помощник фармацевта — bazada aynan shu slug saqlanadi
+	RoleTypePharmacistAssistant  = "pharmacist_assistant"   // Помощник фармацевта — this is the slug actually stored in the database
 	RoleTypeConsultant           = "consultant"             // Консультант
+	// RoleTypePrivilegedEmployee — privileged employee. Not linked to
+	// store_target at all (gets no employee_targets, plan tiers are not used),
+	// does not pass face-id, does not sell, gets no bonus. Paid only from the
+	// store turnover: store_sales_amount × employees.kpi_percent / 100
+	// (turnover is divided by 1.12 when kpi_bez_nds is set). No base salary.
+	RoleTypePrivilegedEmployee = "privileged_employee" // Привилегированный сотрудник
 )
 
-// restrictedRoleListViewers — bu role_type'dagi xodimlarga rollar ro'yxati
-// to'liq ko'rinmaydi (employees.role_type bo'yicha).
+// PrivilegedEmployeeSQL — SQL condition checking that a column equals the
+// privileged employee role_type. Case and surrounding spaces are ignored;
+// a NULL role_type yields false (safe to use with NOT).
+// column — the role_type column or expression, e.g. "e.role_type".
+func PrivilegedEmployeeSQL(column string) string {
+	return "(LOWER(TRIM(COALESCE(" + column + ", ''))) = '" + RoleTypePrivilegedEmployee + "')"
+}
+
+// restrictedRoleListViewers — employees with these role_types (by
+// employees.role_type) do not see the full role list.
 var restrictedRoleListViewers = map[string]struct{}{
 	RoleTypeOperator:         {},
 	RoleTypeTechnicalSupport: {},
 }
 
-// RoleListVisibleRoleTypes — cheklangan xodim GET /role/list'da ko'ra oladigan
-// roles.role_type qiymatlari.
+// RoleListVisibleRoleTypes — roles.role_type values a restricted employee can
+// see in GET /role/list.
 var RoleListVisibleRoleTypes = []string{
 	RoleTypeHeadPharmacist,
 	RoleTypePharmacist,
@@ -43,9 +57,9 @@ var RoleListVisibleRoleTypes = []string{
 	RoleTypeIntern,
 }
 
-// IsRopAptekaRoleType — berilgan employees.role_type РОП (apteka ROP'i) ekanini
-// bildiradi. Bazada ikki xil yozuv uchraydi: eski qatorlarda
-// constants.RoleRopApteka ("ROP_APTEKA"), yangi role_type lug'atida esa
+// IsRopAptekaRoleType — reports whether the given employees.role_type is a РОП
+// (pharmacy ROP). The database holds two spellings: older rows use
+// constants.RoleRopApteka ("ROP_APTEKA"), the new role_type vocabulary uses
 // RoleTypeRegionalSalesManager ("regional_sales_manager").
 func IsRopAptekaRoleType(employeeRoleType string) bool {
 	switch strings.ToLower(strings.TrimSpace(employeeRoleType)) {
@@ -56,8 +70,8 @@ func IsRopAptekaRoleType(employeeRoleType string) bool {
 	}
 }
 
-// IsRestrictedRoleListViewer — berilgan employees.role_type uchun rollar ro'yxati
-// RoleListVisibleRoleTypes bilan cheklanishi kerakligini bildiradi.
+// IsRestrictedRoleListViewer — reports whether the role list for the given
+// employees.role_type must be limited to RoleListVisibleRoleTypes.
 func IsRestrictedRoleListViewer(employeeRoleType string) bool {
 	_, ok := restrictedRoleListViewers[strings.ToLower(strings.TrimSpace(employeeRoleType))]
 	return ok
@@ -84,7 +98,7 @@ type RoleRequest struct {
 }
 
 // RoleUpdateRequest structure for update.
-// RoleType berilmasa (yuborilmasa yoki null bo'lsa) mavjud qiymat o'zgarmaydi.
+// If RoleType is not given (omitted or null), the existing value is kept.
 type RoleUpdateRequest struct {
 	Name        string              `gorm:"name" json:"name"`
 	Description string              `gorm:"description" json:"description"`

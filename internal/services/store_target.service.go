@@ -116,9 +116,11 @@ func (s *Services) CreateStoreTarget(ctx context.Context, req *domain.StoreTarge
 
 // distributeToEmployees - yangi store_target yaratilganda xodim targetlarini CREATE qiladi.
 // Faqat birinchi marta (target yo'q bo'lsa) ishlatiladi.
+// Imtiyozli xodimlar (privileged_employee) taqsimotga kirmaydi.
 func (s *Services) distributeToEmployees(tx *gorm.DB, target *domain.StoreTarget) error {
 	var employees []domain.Employee
 	if err := tx.Where("store_id = ? AND status = ?", target.StoreId, "active").
+		Where("NOT " + domain.PrivilegedEmployeeSQL("role_type")).
 		Find(&employees).Error; err != nil {
 		s.log.Errorf("could not get employees for store %s: %v", target.StoreId, err)
 		return err
@@ -160,8 +162,10 @@ func (s *Services) distributeToEmployees(tx *gorm.DB, target *domain.StoreTarget
 // Mavjud employee target bo'lsa amount'ini UPDATE qiladi (sales saqlanadi),
 // yangi xodim bo'lsa CREATE qiladi.
 // roleTypes berilsa, faqat shu role_type'dagi xodimlar orasida taqsimlanadi.
+// Imtiyozli xodimlar (privileged_employee) hech qachon taqsimotga kirmaydi.
 func (s *Services) redistributeToEmployees(tx *gorm.DB, target *domain.StoreTarget, roleTypes ...string) error {
-	query := tx.Where("store_id = ? AND status = ?", target.StoreId, "active")
+	query := tx.Where("store_id = ? AND status = ?", target.StoreId, "active").
+		Where("NOT " + domain.PrivilegedEmployeeSQL("role_type"))
 	if len(roleTypes) > 0 {
 		query = query.Where("role_type IN ?", roleTypes)
 	}

@@ -484,7 +484,7 @@ func (s *Services) UpdateEmployeePayrollAdvance(
 	ctx context.Context, id, updatedBy string, req *domain.EmployeePayrollAdvanceRequest,
 ) (*domain.EmployeePayroll, error) {
 
-	const payrollQuery = `
+	payrollQuery := `
 		UPDATE employee_payrolls p
 		SET employee_kpi_percent = n.kpi_percent,
 			kpi_percent          = n.kpi_percent,
@@ -510,7 +510,9 @@ func (s *Services) UpdateEmployeePayrollAdvance(
 					-- actual_salary yangi normadan hisoblanadi. Cron bilan bir xil:
 					-- normadan ortiq soatlar LEAST(oklad, chegara) soatbayidan;
 					-- yarim stavkada soatbay to'liq stavka normasidan olinadi.
+					-- Imtiyozli xodimga oklad to'lanmaydi.
 					COALESCE(ROUND(CASE
+						WHEN x.is_privileged THEN 0
 						WHEN x.worked_hours > x.avg_monthly_hours
 						THEN x.salary
 							+ (x.worked_hours - x.avg_monthly_hours)
@@ -525,7 +527,13 @@ func (s *Services) UpdateEmployeePayrollAdvance(
 				FROM (
 					SELECT
 						r.id,
-						r.bonus_amount,
+						-- Imtiyozli xodim (role_type shu so'rovda berilgan bo'lsa
+						-- o'sha bo'yicha): bonus 0, norma 0, oklad 0, KPI faqat
+						-- do'kon aylanmasidan — cron bilan bir xil qoida.
+						` + domain.PrivilegedEmployeeSQL("COALESCE(CAST(@role_type AS varchar), e.role_type)") + ` AS is_privileged,
+						CASE WHEN ` + domain.PrivilegedEmployeeSQL("COALESCE(CAST(@role_type AS varchar), e.role_type)") + `
+							 THEN 0 ELSE r.bonus_amount
+						END AS bonus_amount,
 						r.worked_hours,
 						r.month_work_days,
 						COALESCE(CAST(@card AS numeric),   r.advance_card_amount) AS card,
@@ -534,13 +542,20 @@ func (s *Services) UpdateEmployeePayrollAdvance(
 						COALESCE(CAST(@salary AS numeric), r.salary_rate_amount)  AS salary,
 						-- Kunlik soat berilgan bo'lsa oylik norma qaytadan chiqadi
 						-- (ish kuni soni qatorda saqlangan), aks holda o'zgarmaydi.
-						CASE WHEN CAST(@daily_hours AS numeric) IS NOT NULL
+						CASE WHEN ` + domain.PrivilegedEmployeeSQL("COALESCE(CAST(@role_type AS varchar), e.role_type)") + `
+							 THEN 0
+							 WHEN CAST(@daily_hours AS numeric) IS NOT NULL
 							 THEN r.month_work_days * CAST(@daily_hours AS numeric)
 							 ELSE r.avg_monthly_hours
 						END AS avg_monthly_hours,
 						-- QQSsiz KPI: bayroq/role_type shu so'rovda berilgan bo'lsa
 						-- o'sha, aks holda xodim kartochkasidagi qiymat olinadi.
 						ROUND(CASE
+								WHEN ` + domain.PrivilegedEmployeeSQL("COALESCE(CAST(@role_type AS varchar), e.role_type)") + `
+								 AND COALESCE(CAST(@kpi_bez_nds AS boolean), e.kpi_bez_nds, FALSE)
+								THEN r.store_sales_amount / CAST(@nds_divisor AS numeric)
+								WHEN ` + domain.PrivilegedEmployeeSQL("COALESCE(CAST(@role_type AS varchar), e.role_type)") + `
+								THEN r.store_sales_amount
 								WHEN COALESCE(CAST(@kpi_bez_nds AS boolean), e.kpi_bez_nds, FALSE)
 								 AND COALESCE(CAST(@role_type AS varchar), e.role_type) = CAST(@head_pharmacist AS text)
 								THEN r.store_sales_amount / CAST(@nds_divisor AS numeric)
@@ -1416,9 +1431,15 @@ base AS (
         -- DIQQAT: izohlarda parametr nomini yozmang. GORM ularni oddiy matn
         -- almashtirish bilan topadi va izoh ichidagisini ham bog'laydi; keyin
         -- Postgres "could not determine data type of parameter" bilan yiqiladi.
-        w.month_work_days
-            * COALESCE(NULLIF(e.daily_work_hours, 0), CAST(@work_day_hours AS numeric))
-            AS avg_monthly_hours,
+        --
+        -- Imtiyozli xodim (is_privileged) face-id o'tmaydi: normasi 0, oklad
+        -- to'lanmaydi, bonus olmaydi va store_target'ga bog'lanmaydi (reja
+        -- ustunlari 0). Oyligi faqat do'kon aylanmasidan (qarang: final).
+        ` + domain.PrivilegedEmployeeSQL("e.role_type") + ` AS is_privileged,
+        CASE WHEN ` + domain.PrivilegedEmployeeSQL("e.role_type") + ` THEN 0
+             ELSE w.month_work_days
+                  * COALESCE(NULLIF(e.daily_work_hours, 0), CAST(@work_day_hours AS numeric))
+        END                                     AS avg_monthly_hours,
         e.salary                                AS salary_rate_amount,
         -- Xodim kartochkasidagi shaxsiy KPI foizi. 0 bo'lsa "kiritilmagan"
         -- degani va reja pog'onasi ishlatiladi (qarang: kpi_rate).
@@ -1428,11 +1449,19 @@ base AS (
         COALESCE(e.role_type, '')               AS role_type,
         COALESCE(att.worked_hours, 0)            AS worked_hours,
         COALESCE(es.individual_sales_amount, 0)  AS individual_sales_amount,
-        COALESCE(bon.bonus_amount, 0)            AS bonus_amount,
-        st.id                                   AS store_target_id,
-        COALESCE(st.amount, 0)                  AS store_plan_amount,
+        CASE WHEN ` + domain.PrivilegedEmployeeSQL("e.role_type") + ` THEN 0
+             ELSE COALESCE(bon.bonus_amount, 0)
+        END                                     AS bonus_amount,
+        CASE WHEN ` + domain.PrivilegedEmployeeSQL("e.role_type") + ` THEN NULL
+             ELSE st.id
+        END                                     AS store_target_id,
+        CASE WHEN ` + domain.PrivilegedEmployeeSQL("e.role_type") + ` THEN 0
+             ELSE COALESCE(st.amount, 0)
+        END                                     AS store_plan_amount,
         COALESCE(ss.store_sales_amount, 0)      AS store_sales_amount,
-        COALESCE(et.amount, 0)                  AS employee_plan_amount,
+        CASE WHEN ` + domain.PrivilegedEmployeeSQL("e.role_type") + ` THEN 0
+             ELSE COALESCE(et.amount, 0)
+        END                                     AS employee_plan_amount,
         COALESCE(ded.term_amount, 0)            AS deduction_term_amount,
         COALESCE(ded.recount_amount, 0)         AS deduction_recount_amount,
         COALESCE(ded.fine_amount, 0)            AS deduction_fine_amount,
@@ -1468,6 +1497,8 @@ calc AS (
            -- norma 100, to'liq norma 200: ortiqcha soat oklad / 200 dan to'lanadi.
            -- Norma ichidagi hisob va boshqa xodimlar o'zgarishsiz.
            COALESCE(ROUND(CASE
+               -- Imtiyozli xodimga oklad to'lanmaydi.
+               WHEN b.is_privileged THEN 0
                WHEN b.worked_hours > b.avg_monthly_hours
                THEN b.salary_rate_amount
                     + (b.worked_hours - b.avg_monthly_hours)
@@ -1503,6 +1534,8 @@ kpi_tier AS (
            -- nazar QAT'IY 1.0 oladi (0% ham, 120% ham). Oy davomida esa
            -- oddiy pog'onalar bo'yicha ko'rsatiladi.
            CAST(CASE
+               -- Imtiyozli xodim reja pog'onasiga bog'lanmaydi.
+               WHEN k.is_privileged                   THEN 0
                WHEN k.is_new_store
                 AND k.elapsed_days >= k.month_days    THEN 1.0
                WHEN k.plan_achievement_percent >= 100 THEN 1.4
@@ -1520,7 +1553,10 @@ kpi_rate AS (
            -- ISHLATILADI va reja pog'onasi e'tiborga olinmaydi — ya'ni do'kon
            -- rejani bajarmasa ham bu xodim KPI oladi. Kiritilmagan bo'lsa
            -- (0) umumiy qoida: pog'ona do'kon rejasidan chiqadi.
-           CASE WHEN t.employee_kpi_percent > 0
+           -- Imtiyozli xodimda faqat kartochkadagi foiz (0 bo'lsa KPI ham 0).
+           CASE WHEN t.is_privileged
+                THEN t.employee_kpi_percent
+                WHEN t.employee_kpi_percent > 0
                 THEN t.employee_kpi_percent
                 ELSE t.plan_kpi_percent
            END AS kpi_percent
@@ -1533,7 +1569,12 @@ final AS (
            -- pharmacist o'z savdosidan. Qolgan hamma holatda eski qoida:
            -- zav do'kon aylanmasidan, qolganlar o'z savdosidan oladi.
            -- Xodimda ikkala rol ham bo'lsa zav ustun turadi.
-           ROUND(CASE WHEN r.kpi_bez_nds AND r.role_type = CAST(@head_pharmacist AS text)
+           -- Imtiyozli xodim har doim do'kon aylanmasidan oladi (QQSsiz bo'lsa / 1.12).
+           ROUND(CASE WHEN r.is_privileged AND r.kpi_bez_nds
+                      THEN r.store_sales_amount / CAST(@nds_divisor AS numeric)
+                      WHEN r.is_privileged
+                      THEN r.store_sales_amount
+                      WHEN r.kpi_bez_nds AND r.role_type = CAST(@head_pharmacist AS text)
                       THEN r.store_sales_amount / CAST(@nds_divisor AS numeric)
                       WHEN r.kpi_bez_nds AND r.role_type = CAST(@pharmacist AS text)
                       THEN r.individual_sales_amount / CAST(@nds_divisor AS numeric)
@@ -1749,7 +1790,9 @@ const payrollRoleTypeSQL = `EXISTS (
              '` + domain.RoleTypeIntern + `',
              '` + domain.RoleTypeHeadPharmacistIntern + `',
              '` + domain.RoleTypePharmacistAssistant + `',
-             '` + domain.RoleTypePharmacyAssistant + `'))`
+             '` + domain.RoleTypePharmacyAssistant + `')
+           -- Imtiyozli xodim ham apteka aylanmasidan oylik oladi.
+           OR LOWER(TRIM(COALESCE(er.role_type, ''))) = '` + domain.RoleTypePrivilegedEmployee + `'))`
 
 // payrollIncludedRowSQL — hisobotga kiradigan payroll qatori (p = employee_payrolls):
 // davomati bor (worked_hours > 0) YOKI face-id ishlamaydigan do'kondagi aktiv xodim.
@@ -1760,8 +1803,18 @@ const payrollRoleTypeSQL = `EXISTS (
 // do'konda smenaga chiqmagan xodim (ta'til, ketib qolgan) esa avvalgidek
 // ro'yxatni nol qatorlar bilan to'ldirmaydi. Do'konsiz qator bu yo'ldan kirmaydi.
 // Xodimlar va do'konlar ro'yxati AYNAN shu shartni ishlatadi.
+//
+// Imtiyozli xodim (privileged_employee) face-id o'tmaydi, shuning uchun
+// davomatsiz ham kiradi — aktiv bo'lsa kifoya.
 const payrollIncludedRowSQL = `
   (p.worked_hours > 0
+   OR EXISTS (
+       SELECT 1
+       FROM employees ep
+       WHERE ep.id = p.employee_id
+         AND ep.status = '` + constants.GeneralStatusActive + `'
+         AND ep.deleted_at IS NULL
+         AND LOWER(TRIM(COALESCE(ep.role_type, ''))) = '` + domain.RoleTypePrivilegedEmployee + `')
    OR (p.store_id IS NOT NULL
        AND EXISTS (
            SELECT 1
