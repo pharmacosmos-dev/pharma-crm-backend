@@ -430,9 +430,9 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	LEFT JOIN stores st ON st.id = s.store_id
 	LEFT JOIN employees e ON e.id = s.employee_id
 	WHERE ci.markings @> ARRAY[?]::text[]
-		AND s.stage IN ?
+		AND s.stage = ?
 	ORDER BY s.completed_at DESC NULLS LAST`,
-		constants.SaleOnlineStageCanceled, marking, constants.FinishedSaleStages).Scan(&res.Sales).Error
+		constants.SaleOnlineStageCanceled, marking, constants.SaleStageFinished).Scan(&res.Sales).Error
 	if err != nil {
 		s.log.Errorf("could not get sales of marking(%s): %v", marking, err)
 		return nil, domain.InternalServerError

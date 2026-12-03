@@ -31,7 +31,7 @@ type MarkingInfo struct {
 	Sales []MarkingInfoSale `gorm:"-" json:"sales"`
 }
 
-// MarkingInfoSale: markirovka qatnashgan yakunlangan savdo yoki vozvrat.
+// MarkingInfoSale: markirovka qatnashgan yakunlangan savdo (stage 9).
 // UnitQuantity — savdo qatoridagi jami dona; MarkingCount > 1 bo'lsa u bir nechta
 // markirovkaga tegishli.
 type MarkingInfoSale struct {
