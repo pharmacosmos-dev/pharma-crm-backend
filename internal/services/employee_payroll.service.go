@@ -1784,15 +1784,14 @@ const payrollRoleTypeSQL = `EXISTS (
        SELECT 1
        FROM employees er
        WHERE er.id = p.employee_id
-         AND er.role_type IN (
-             '` + domain.RoleTypePharmacist + `',
-             '` + domain.RoleTypeHeadPharmacist + `',
-             '` + domain.RoleTypeIntern + `',
-             '` + domain.RoleTypeHeadPharmacistIntern + `',
-             '` + domain.RoleTypePharmacistAssistant + `',
-             '` + domain.RoleTypePharmacyAssistant + `')
-           -- Imtiyozli xodim ham apteka aylanmasidan oylik oladi.
-           OR LOWER(TRIM(COALESCE(er.role_type, ''))) = '` + domain.RoleTypePrivilegedEmployee + `'))`
+         AND (er.role_type IN (
+                 '` + domain.RoleTypePharmacist + `',
+                 '` + domain.RoleTypeHeadPharmacist + `',
+                 '` + domain.RoleTypeIntern + `',
+                 '` + domain.RoleTypeHeadPharmacistIntern + `',
+                 '` + domain.RoleTypePharmacistAssistant + `',
+                 '` + domain.RoleTypePharmacyAssistant + `')
+              OR LOWER(TRIM(COALESCE(er.role_type, ''))) = '` + domain.RoleTypePrivilegedEmployee + `'))`
 
 // payrollIncludedRowSQL — hisobotga kiradigan payroll qatori (p = employee_payrolls):
 // davomati bor (worked_hours > 0) YOKI face-id ishlamaydigan do'kondagi aktiv xodim.
