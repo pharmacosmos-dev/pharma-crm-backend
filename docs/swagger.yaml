@@ -1299,6 +1299,62 @@ definitions:
           type: string
         type: array
     type: object
+  domain.MarkingInfo:
+    properties:
+      created_at:
+        type: string
+      id:
+        type: string
+      marking:
+        type: string
+      product_id:
+        type: string
+      product_name:
+        type: string
+      sales:
+        items:
+          $ref: '#/definitions/domain.MarkingInfoSale'
+        type: array
+      sold_quantity:
+        type: integer
+      stock_quantity:
+        type: integer
+      store_id:
+        type: string
+      store_name:
+        type: string
+      store_product_id:
+        type: string
+      unit_per_pack:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  domain.MarkingInfoSale:
+    properties:
+      completed_at:
+        type: string
+      employee_id:
+        type: string
+      employee_name:
+        type: string
+      is_canceled:
+        type: boolean
+      marking_count:
+        type: integer
+      sale_id:
+        type: string
+      sale_number:
+        type: integer
+      sale_type:
+        type: string
+      store_id:
+        type: string
+      store_name:
+        type: string
+      unit_quantity:
+        type: integer
+    type: object
   domain.MinMaxProductRequest:
     properties:
       is_active:
@@ -1486,6 +1542,8 @@ definitions:
     type: object
   domain.NoorProduct:
     properties:
+      barcode:
+        type: string
       category_id:
         type: string
       category_name:
@@ -1505,6 +1563,8 @@ definitions:
       expire_date:
         type: string
       id:
+        type: string
+      mxik:
         type: string
       name:
         type: string
@@ -8850,6 +8910,7 @@ paths:
         KPI summasi esa shaxsiy: kpi_amount = individual_sales × kpi_percent. Do'kon rejani bajarmasa kpi_percent = 0 va hech kim KPI olmaydi.
         kpi_bez_nds = true bo'lsa: pharmacist → individual_sales ÷ 1.12 × kpi_percent, head_pharmacist → store_sales ÷ 1.12 × kpi_percent. false bo'lsa eski qoida.
         year/month berilmasa joriy oy olinadi.
+        first_sale_at — do'konning birinchi savdosi (UTC). is_new_store — so'ralgan oyda do'kon yangi apteka hisoblanadimi (birinchi savdo 15-sanadan oldin → ochilgan oy + 1 oy, 15-sana yoki keyin → ochilgan oy + 2 oy, Toshkent sanasi bo'yicha). Yangi aptekada oy yakunlanganda KPI qat'iy 1%.
       parameters:
       - description: Store ID (berilmasa barcha xodimlar)
         in: query
@@ -17265,6 +17326,46 @@ paths:
       summary: Get list of store products
       tags:
       - products
+  /product/marking-info:
+    get:
+      description: 'Markirovka bo''yicha to''liq ma''lumot: qaysi dori, nechta sotilgan
+        (sold_quantity), nechta qolgan (stock_quantity) va savdolar tarixi (apteka,
+        xodim, sale_number, vaqt).'
+      parameters:
+      - description: Markirovka (URL-encoded)
+        in: query
+        name: marking
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.MarkingInfo'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Get marking info
+      tags:
+      - products
   /product/min-max:
     post:
       consumes:
@@ -24004,6 +24105,11 @@ paths:
         in: query
         name: unified_qr
         type: boolean
+      - description: 'order: +total_amount (smallest first) | -total_amount (largest
+          first); default completed_at DESC'
+        in: query
+        name: order
+        type: string
       produces:
       - application/json
       responses:

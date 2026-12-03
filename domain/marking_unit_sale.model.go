@@ -24,3 +24,26 @@ type MarkingUnitSaleQueryParams struct {
 	Limit   int    `form:"limit"`
 	Offset  int    `form:"offset"`
 }
+
+// MarkingInfo: bitta markirovka bo'yicha to'liq ma'lumot va savdolar tarixi.
+type MarkingInfo struct {
+	MarkingUnitSale
+	Sales []MarkingInfoSale `gorm:"-" json:"sales"`
+}
+
+// MarkingInfoSale: markirovka qatnashgan yakunlangan savdo yoki vozvrat.
+// UnitQuantity — savdo qatoridagi jami dona; MarkingCount > 1 bo'lsa u bir nechta
+// markirovkaga tegishli.
+type MarkingInfoSale struct {
+	SaleId       string     `gorm:"column:sale_id" json:"sale_id"`
+	SaleNumber   int        `gorm:"column:sale_number" json:"sale_number"`
+	SaleType     string     `gorm:"column:sale_type" json:"sale_type"`
+	IsCanceled   bool       `gorm:"column:is_canceled" json:"is_canceled"`
+	UnitQuantity int        `gorm:"column:unit_quantity" json:"unit_quantity"`
+	MarkingCount int        `gorm:"column:marking_count" json:"marking_count"`
+	StoreId      string     `gorm:"column:store_id" json:"store_id"`
+	StoreName    string     `gorm:"column:store_name" json:"store_name"`
+	EmployeeId   string     `gorm:"column:employee_id" json:"employee_id"`
+	EmployeeName string     `gorm:"column:employee_name" json:"employee_name"`
+	CompletedAt  *time.Time `gorm:"column:completed_at" json:"completed_at"`
+}

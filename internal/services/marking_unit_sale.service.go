@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pharma-crm-backend/domain"
+	"github.com/pharma-crm-backend/domain/constants"
 	"github.com/pharma-crm-backend/pkg/utils"
 	"gorm.io/gorm"
 )
@@ -390,4 +391,52 @@ func (s *Services) GetMarkingUnitSales(
 	}
 
 	return res, totalCount, nil
+}
+
+// GetMarkingInfo: markirovka bo'yicha dori, sotilgan/qolgan dona va savdolar tarixi.
+// Ikkala so'rov ham indeks bo'yicha ishlaydi: marking (UNIQUE) va cart_items.markings (GIN).
+func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.MarkingInfo, error) {
+	var res domain.MarkingInfo
+	result := s.db.WithContext(ctx).Raw(`
+	SELECT mus.*, p.name AS product_name, st.name AS store_name
+	FROM marking_unit_sales mus
+	JOIN products p ON p.id = mus.product_id
+	LEFT JOIN stores st ON st.id = mus.store_id
+	WHERE mus.marking = ?`, marking).Scan(&res.MarkingUnitSale)
+	if result.Error != nil {
+		s.log.Errorf("could not get marking info(%s): %v", marking, result.Error)
+		return nil, domain.InternalServerError
+	}
+	if result.RowsAffected == 0 {
+		return nil, domain.NotFoundError
+	}
+
+	res.Sales = []domain.MarkingInfoSale{}
+	err := s.db.WithContext(ctx).Raw(`
+	SELECT
+		s.id AS sale_id,
+		s.sale_number,
+		s.sale_type,
+		COALESCE(s.online_status = ?, false) AS is_canceled,
+		ci.unit_quantity,
+		cardinality(ci.markings) AS marking_count,
+		s.store_id,
+		st.name AS store_name,
+		s.employee_id,
+		e.full_name AS employee_name,
+		s.completed_at
+	FROM cart_items ci
+	JOIN sales s ON s.id = ci.sale_id
+	LEFT JOIN stores st ON st.id = s.store_id
+	LEFT JOIN employees e ON e.id = s.employee_id
+	WHERE ci.markings @> ARRAY[?]::text[]
+		AND s.stage IN ?
+	ORDER BY s.completed_at DESC NULLS LAST`,
+		constants.SaleOnlineStageCanceled, marking, constants.FinishedSaleStages).Scan(&res.Sales).Error
+	if err != nil {
+		s.log.Errorf("could not get sales of marking(%s): %v", marking, err)
+		return nil, domain.InternalServerError
+	}
+
+	return &res, nil
 }

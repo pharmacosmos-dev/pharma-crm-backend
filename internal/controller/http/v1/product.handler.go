@@ -115,6 +115,7 @@ func (h *ProductHandler) ProductRoutes(r *gin.RouterGroup) {
 		product.GET("/public-list", h.PublicList)
 		product.GET("/reserved-products/list", h.ListReservedProducts)
 		product.GET("/expire-stock", h.GetProductExpireStock)
+		product.GET("/marking-info", h.GetMarkingInfo)
 	}
 }
 
@@ -5000,4 +5001,35 @@ func productPhotoMaterialCode(name string) int {
 		return 0
 	}
 	return code
+}
+
+// GetMarkingInfo godoc
+// @Summary      Get marking info
+// @Description  Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity) va savdolar tarixi (apteka, xodim, sale_number, vaqt).
+// @Tags         products
+// @Security     BearerAuth
+// @Produce      json
+// @Param        marking  query  string  true  "Markirovka (URL-encoded)"
+// @Success      200  {object}  v1.Response{data=domain.MarkingInfo}
+// @Failure      400  {object}  v1.Response
+// @Failure      404  {object}  v1.Response
+// @Failure      500  {object}  v1.Response
+// @Router       /product/marking-info [get]
+func (h *ProductHandler) GetMarkingInfo(c *gin.Context) {
+	marking := c.Query("marking")
+	if marking == "" {
+		handleServiceResponse(c, nil, domain.InvalidQueryError)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	res, err := h.service.GetMarkingInfo(ctx, marking)
+	if err != nil {
+		handleServiceResponse(c, nil, err)
+		return
+	}
+
+	handleResponse(c, OK, res)
 }

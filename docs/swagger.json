@@ -8274,7 +8274,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Xodimlarning oylik ko'rsatkichlari (ishlagan soati, oylik, KPI, bonus, avans, ushlab qolishlar).\nRo'yxatga faqat faol xodimlar kiradi: is_active, status = \"active\" va roli \"Кассир\" yoki \"Заведующий\".\nKPI pog'onasi DO'KON bo'yicha: expected_plan = store_plan × (o'tgan ish kuni / oydagi ish kuni), achievement = store_sales / expected_plan × 100 — bu qiymatlar bitta do'kondagi hamma xodimda bir xil.\nKPI summasi esa shaxsiy: kpi_amount = individual_sales × kpi_percent. Do'kon rejani bajarmasa kpi_percent = 0 va hech kim KPI olmaydi.\nkpi_bez_nds = true bo'lsa: pharmacist → individual_sales ÷ 1.12 × kpi_percent, head_pharmacist → store_sales ÷ 1.12 × kpi_percent. false bo'lsa eski qoida.\nyear/month berilmasa joriy oy olinadi.",
+                "description": "Xodimlarning oylik ko'rsatkichlari (ishlagan soati, oylik, KPI, bonus, avans, ushlab qolishlar).\nRo'yxatga faqat faol xodimlar kiradi: is_active, status = \"active\" va roli \"Кассир\" yoki \"Заведующий\".\nKPI pog'onasi DO'KON bo'yicha: expected_plan = store_plan × (o'tgan ish kuni / oydagi ish kuni), achievement = store_sales / expected_plan × 100 — bu qiymatlar bitta do'kondagi hamma xodimda bir xil.\nKPI summasi esa shaxsiy: kpi_amount = individual_sales × kpi_percent. Do'kon rejani bajarmasa kpi_percent = 0 va hech kim KPI olmaydi.\nkpi_bez_nds = true bo'lsa: pharmacist → individual_sales ÷ 1.12 × kpi_percent, head_pharmacist → store_sales ÷ 1.12 × kpi_percent. false bo'lsa eski qoida.\nyear/month berilmasa joriy oy olinadi.\nfirst_sale_at — do'konning birinchi savdosi (UTC). is_new_store — so'ralgan oyda do'kon yangi apteka hisoblanadimi (birinchi savdo 15-sanadan oldin → ochilgan oy + 1 oy, 15-sana yoki keyin → ochilgan oy + 2 oy, Toshkent sanasi bo'yicha). Yangi aptekada oy yakunlanganda KPI qat'iy 1%.",
                 "consumes": [
                     "application/json"
                 ],
@@ -21159,6 +21159,70 @@
                 }
             }
         },
+        "/product/marking-info": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity) va savdolar tarixi (apteka, xodim, sale_number, vaqt).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "products"
+                ],
+                "summary": "Get marking info",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Markirovka (URL-encoded)",
+                        "name": "marking",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.MarkingInfo"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/product/min-max": {
             "post": {
                 "security": [
@@ -32078,6 +32142,12 @@
                         "description": "unified_qr",
                         "name": "unified_qr",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "order: +total_amount (smallest first) | -total_amount (largest first); default completed_at DESC",
+                        "name": "order",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -40544,6 +40614,91 @@
                 }
             }
         },
+        "domain.MarkingInfo": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "marking": {
+                    "type": "string"
+                },
+                "product_id": {
+                    "type": "string"
+                },
+                "product_name": {
+                    "type": "string"
+                },
+                "sales": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.MarkingInfoSale"
+                    }
+                },
+                "sold_quantity": {
+                    "type": "integer"
+                },
+                "stock_quantity": {
+                    "type": "integer"
+                },
+                "store_id": {
+                    "type": "string"
+                },
+                "store_name": {
+                    "type": "string"
+                },
+                "store_product_id": {
+                    "type": "string"
+                },
+                "unit_per_pack": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.MarkingInfoSale": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "employee_name": {
+                    "type": "string"
+                },
+                "is_canceled": {
+                    "type": "boolean"
+                },
+                "marking_count": {
+                    "type": "integer"
+                },
+                "sale_id": {
+                    "type": "string"
+                },
+                "sale_number": {
+                    "type": "integer"
+                },
+                "sale_type": {
+                    "type": "string"
+                },
+                "store_id": {
+                    "type": "string"
+                },
+                "store_name": {
+                    "type": "string"
+                },
+                "unit_quantity": {
+                    "type": "integer"
+                }
+            }
+        },
         "domain.MinMaxProductRequest": {
             "type": "object",
             "properties": {
@@ -40831,6 +40986,9 @@
         "domain.NoorProduct": {
             "type": "object",
             "properties": {
+                "barcode": {
+                    "type": "string"
+                },
                 "category_id": {
                     "type": "string"
                 },
@@ -40859,6 +41017,9 @@
                     "type": "string"
                 },
                 "id": {
+                    "type": "string"
+                },
+                "mxik": {
                     "type": "string"
                 },
                 "name": {
