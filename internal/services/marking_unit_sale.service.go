@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/pharma-crm-backend/domain"
 	"github.com/pharma-crm-backend/domain/constants"
@@ -411,6 +412,10 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 		return nil, domain.NotFoundError
 	}
 
+	// Qator markirovkaning birinchi hisobga olingan savdosida yaratiladi, undan oldingi savdolar
+	// sold_quantity ga kirmagan. completed_at — UTC; 1 daqiqa — app va DB soatlari farqi uchun.
+	countedFrom := res.CreatedAt.UTC().Add(-time.Minute)
+
 	res.Sales = []domain.MarkingInfoSale{}
 	err := s.db.WithContext(ctx).Raw(`
 	SELECT
@@ -431,8 +436,9 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	LEFT JOIN employees e ON e.id = s.employee_id
 	WHERE ci.markings @> ARRAY[?]::text[]
 		AND s.stage = ?
-	ORDER BY s.completed_at DESC NULLS LAST`,
-		constants.SaleOnlineStageCanceled, marking, constants.SaleStageFinished).Scan(&res.Sales).Error
+		AND s.completed_at >= ?
+	ORDER BY s.completed_at DESC`,
+		constants.SaleOnlineStageCanceled, marking, constants.SaleStageFinished, countedFrom).Scan(&res.Sales).Error
 	if err != nil {
 		s.log.Errorf("could not get sales of marking(%s): %v", marking, err)
 		return nil, domain.InternalServerError
