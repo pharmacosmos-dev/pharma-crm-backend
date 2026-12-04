@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/pharma-crm-backend/domain"
+	"github.com/pharma-crm-backend/domain/constants"
 )
 
 const (
@@ -155,5 +157,48 @@ func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.X
 	expired := err == nil && expiresAt.Before(time.Now())
 	res.CanSell = res.IsOurs && res.Status == xtraceStatusIntroduced && !expired
 
+	res.UnitPerPack, err = s.getUnitPerPackByGtin(ctx, res.Gtin)
+	if err != nil {
+		return nil, err
+	}
+	if res.UnitPerPack != nil {
+		stock := 0
+		if res.CanSell {
+			stock = *res.UnitPerPack
+			if res.PartialQuantity != nil {
+				stock = int(math.Round(*res.PartialQuantity * float64(stock)))
+			}
+		}
+		res.StockQuantity = &stock
+	}
+
 	return res, nil
+}
+
+// getUnitPerPackByGtin: qutidagi dona soni. Barcode bazada GTIN'ning boshidagi nollarsiz saqlanadi.
+// Mahsulot topilmasa yoki shu barcode'li mahsulotlarda soni har xil bo'lsa nil — taxmin qilinmaydi.
+func (s *Services) getUnitPerPackByGtin(ctx context.Context, gtin string) (*int, error) {
+	barcode := strings.TrimLeft(gtin, "0")
+	if barcode == "" {
+		return nil, nil
+	}
+
+	var units []int
+	err := s.db.WithContext(ctx).Raw(`
+	SELECT DISTINCT unit_per_pack
+	FROM products
+	WHERE unit_per_pack > 0 AND id IN (
+		SELECT id FROM products WHERE barcode = ?
+		UNION
+		SELECT product_id FROM product_barcodes WHERE barcode = ? AND status = ?
+	)`, barcode, barcode, constants.GeneralStatusCompleted).Scan(&units).Error
+	if err != nil {
+		s.log.Errorf("could not get unit_per_pack by barcode(%s): %v", barcode, err)
+		return nil, domain.InternalServerError
+	}
+	if len(units) != 1 {
+		return nil, nil
+	}
+
+	return &units[0], nil
 }

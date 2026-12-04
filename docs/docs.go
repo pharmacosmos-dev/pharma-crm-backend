@@ -43673,6 +43673,12 @@ const docTemplate = `{
                 "status": {
                     "type": "string"
                 },
+                "stock_quantity": {
+                    "type": "integer"
+                },
+                "unit_per_pack": {
+                    "type": "integer"
+                },
                 "withdrawal_date": {
                     "type": "string"
                 },
