@@ -7,6 +7,8 @@ type XtraceTokenRequest struct {
 
 // XtraceInfo: markirovkaning xTrace'dagi holati.
 // Boshqa firmaga tegishli kod uchun xTrace tafsilot bermaydi: faqat Found to'ladi.
+// PartialQuantity — qutining qolgan ulushi (0.867 = 86.7%), butun qutida null.
+// StockQuantity — yana nechta dona sotish mumkin; mahsulot bazamizda topilmasa null.
 type XtraceInfo struct {
 	Code             string   `json:"code"`
 	Found            bool     `json:"found"`
@@ -20,6 +22,8 @@ type XtraceInfo struct {
 	ProductionDate   string   `json:"production_date"`
 	ExpirationDate   string   `json:"expiration_date"`
 	PartialQuantity  *float64 `json:"partial_quantity"`
+	UnitPerPack      *int     `json:"unit_per_pack"`
+	StockQuantity    *int     `json:"stock_quantity"`
 	WithdrawalDate   string   `json:"withdrawal_date"`
 	WithdrawalReason string   `json:"withdrawal_reason"`
 }
