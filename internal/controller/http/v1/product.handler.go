@@ -116,6 +116,7 @@ func (h *ProductHandler) ProductRoutes(r *gin.RouterGroup) {
 		product.GET("/reserved-products/list", h.ListReservedProducts)
 		product.GET("/expire-stock", h.GetProductExpireStock)
 		product.GET("/marking-info", h.GetMarkingInfo)
+		product.GET("/xtrace-info", h.GetXtraceInfo)
 	}
 }
 
@@ -5001,6 +5002,31 @@ func productPhotoMaterialCode(name string) int {
 		return 0
 	}
 	return code
+}
+
+// GetXtraceInfo godoc
+// @Summary      Get marking info from xTrace
+// @Description  Markirovkaning xTrace (Asl Belgisi) dagi holati: topildimi (found), bizning firmanikimi (is_ours), sotish mumkinmi (can_sell), seriyasi va muddati.
+// @Tags         products
+// @Security     BearerAuth
+// @Produce      json
+// @Param        marking  query  string  true  "Markirovka (URL-encoded)"
+// @Success      200  {object}  v1.Response{data=domain.XtraceInfo}
+// @Failure      400  {object}  v1.Response
+// @Failure      424  {object}  v1.Response
+// @Failure      500  {object}  v1.Response
+// @Router       /product/xtrace-info [get]
+func (h *ProductHandler) GetXtraceInfo(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	res, err := h.service.GetXtraceInfo(ctx, c.Query("marking"))
+	if err != nil {
+		handleServiceResponse(c, nil, err)
+		return
+	}
+
+	handleResponse(c, OK, res)
 }
 
 // GetMarkingInfo godoc

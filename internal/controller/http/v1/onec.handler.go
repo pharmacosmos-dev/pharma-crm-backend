@@ -34,6 +34,7 @@ func (h *ProductOnecHandler) ProductOnecRoutes(r *gin.RouterGroup) {
 		onec.POST("/multi-repricing", logger, h.MultiProductRepricing)
 		onec.POST("/quantity", logger, h.UpdateQuantity)
 		onec.POST("/token-asil-belgi", h.GetToken)
+		onec.POST("/token-xtrace", h.SaveXtraceToken)
 		onec.POST("/max-price-changing", logger, h.CreateMaxPriceChanging)
 		onec.POST("/barcode/create-or-update", h.CreateOrUpdateBarcodes)
 		onec.POST("/uzumtezkor/repricing-products", logger, h.InsertFromOnec)
@@ -508,6 +509,33 @@ func (h *ProductOnecHandler) GetToken(c *gin.Context) {
 	// commit
 	if err = tx.Commit().Error; err != nil {
 		handleResponse(c, InternalError, "not.committed.transaction")
+		return
+	}
+
+	handleResponse(c, OK, "UPDATED")
+}
+
+// SaveXtraceToken godoc
+// @Summary Save xTrace API key
+// @Description Save new xTrace (Asl Belgisi) API key provided by 1C. The latest key is used
+// @Tags 	1C Api
+// @Security     BearerAuth
+// @Accept 	json
+// @Produce json
+// @Param 	token body domain.XtraceTokenRequest true "api key"
+// @Success 200 {object} v1.Response
+// @Failure 400 {object} v1.Response
+// @Failure 500 {object} v1.Response
+// @Router /product1c/token-xtrace [POST]
+func (h *ProductOnecHandler) SaveXtraceToken(c *gin.Context) {
+	var body domain.XtraceTokenRequest
+	if err := c.ShouldBindJSON(&body); err != nil {
+		handleServiceResponse(c, nil, domain.InvalidRequestBodyError)
+		return
+	}
+
+	if err := h.service.SaveXtraceToken(c.Request.Context(), &body); err != nil {
+		handleServiceResponse(c, nil, err)
 		return
 	}
 

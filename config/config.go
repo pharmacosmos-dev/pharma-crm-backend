@@ -75,6 +75,7 @@ type (
 		DmedApiUrl       string `env-required:"true" yaml:"dmed_api_url" env:"DMED_API_URL"`
 		DmedApiToken     string `env-required:"true" yaml:"dmed_api_token" env:"DMED_API_TOKEN"`
 		OsonAptekaApiUrl string `env-required:"true" yaml:"oson_apteka_api_url" env:"OSON_APTEKA_API_URL"`
+		XtraceApiUrl     string `env-required:"false" yaml:"xtrace_api_url" env:"XTRACE_API_URL"`
 	}
 )
 
@@ -130,6 +131,7 @@ func Load() Config {
 	c.Integration.DmedApiUrl = cast.ToString(GetOrReturnDefaultValue("DMED_API_URL", "http://localhost:80"))
 	c.Integration.DmedApiToken = cast.ToString(GetOrReturnDefaultValue("DMED_API_TOKEN", "token"))
 	c.Integration.OsonAptekaApiUrl = cast.ToString(GetOrReturnDefaultValue("OSON_APTEKA_API_URL", "https://remains.osonapteka.uz/api/set-app-remains"))
+	c.Integration.XtraceApiUrl = cast.ToString(GetOrReturnDefaultValue("XTRACE_API_URL", "https://xtrace.aslbelgisi.uz"))
 	return c
 }
 

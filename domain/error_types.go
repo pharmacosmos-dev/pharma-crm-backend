@@ -114,6 +114,9 @@ var (
 	// (token yaroqsiz, buyurtma topilmadi, tarmoq uzildi). Sabab ilovada emas,
 	// shuning uchun 500 emas: batafsil status/body log'ga yoziladi.
 	NoorNotOperationalError = NewError(http.StatusFailedDependency, "noor.not.operational")
+	// XtraceTokenInvalidError — xTrace kaliti yo'q yoki muddati tugagan: 1C yangisini berishi kerak
+	XtraceTokenInvalidError   = NewError(http.StatusFailedDependency, "xtrace.token.invalid")
+	XtraceNotOperationalError = NewError(http.StatusFailedDependency, "xtrace.not.operational")
 
 	// 429 – Too Many Requests (rate limit)
 	RateLimitExceededError = NewError(http.StatusTooManyRequests, "rate.limit.exceeded")

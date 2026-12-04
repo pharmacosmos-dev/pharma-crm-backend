@@ -3224,6 +3224,44 @@ definitions:
       store_id:
         type: string
     type: object
+  domain.XtraceInfo:
+    properties:
+      can_sell:
+        type: boolean
+      code:
+        type: string
+      expiration_date:
+        type: string
+      found:
+        type: boolean
+      gtin:
+        type: string
+      is_ours:
+        type: boolean
+      owner_name:
+        type: string
+      owner_tin:
+        type: string
+      partial_quantity:
+        type: number
+      production_date:
+        type: string
+      series:
+        type: string
+      status:
+        type: string
+      withdrawal_date:
+        type: string
+      withdrawal_reason:
+        type: string
+    type: object
+  domain.XtraceTokenRequest:
+    properties:
+      api_key:
+        type: string
+    required:
+    - api_key
+    type: object
   v1.IntegrationErrorResponse:
     properties:
       message:
@@ -18810,6 +18848,45 @@ paths:
       summary: Re-edit product packaging
       tags:
       - products
+  /product/xtrace-info:
+    get:
+      description: 'Markirovkaning xTrace (Asl Belgisi) dagi holati: topildimi (found),
+        bizning firmanikimi (is_ours), sotish mumkinmi (can_sell), seriyasi va muddati.'
+      parameters:
+      - description: Markirovka (URL-encoded)
+        in: query
+        name: marking
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.XtraceInfo'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "424":
+          description: Failed Dependency
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Get marking info from xTrace
+      tags:
+      - products
   /product1c:
     post:
       consumes:
@@ -19421,6 +19498,39 @@ paths:
       security:
       - BearerAuth: []
       summary: Save Asil Belgi Token
+      tags:
+      - 1C Api
+  /product1c/token-xtrace:
+    post:
+      consumes:
+      - application/json
+      description: Save new xTrace (Asl Belgisi) API key provided by 1C. The latest
+        key is used
+      parameters:
+      - description: api key
+        in: body
+        name: token
+        required: true
+        schema:
+          $ref: '#/definitions/domain.XtraceTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Save xTrace API key
       tags:
       - 1C Api
   /product1c/transfer/create-and-send:

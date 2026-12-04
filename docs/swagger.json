@@ -23435,6 +23435,70 @@
                 }
             }
         },
+        "/product/xtrace-info": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Markirovkaning xTrace (Asl Belgisi) dagi holati: topildimi (found), bizning firmanikimi (is_ours), sotish mumkinmi (can_sell), seriyasi va muddati.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "products"
+                ],
+                "summary": "Get marking info from xTrace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Markirovka (URL-encoded)",
+                        "name": "marking",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.XtraceInfo"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "424": {
+                        "description": "Failed Dependency",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/product/{id}": {
             "get": {
                 "security": [
@@ -24921,6 +24985,57 @@
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/domain.AsilBelgiTokenRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/product1c/token-xtrace": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Save new xTrace (Asl Belgisi) API key provided by 1C. The latest key is used",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "1C Api"
+                ],
+                "summary": "Save xTrace API key",
+                "parameters": [
+                    {
+                        "description": "api key",
+                        "name": "token",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.XtraceTokenRequest"
                         }
                     }
                 ],
@@ -43508,6 +43623,64 @@
                     "type": "string"
                 },
                 "store_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.XtraceInfo": {
+            "type": "object",
+            "properties": {
+                "can_sell": {
+                    "type": "boolean"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "expiration_date": {
+                    "type": "string"
+                },
+                "found": {
+                    "type": "boolean"
+                },
+                "gtin": {
+                    "type": "string"
+                },
+                "is_ours": {
+                    "type": "boolean"
+                },
+                "owner_name": {
+                    "type": "string"
+                },
+                "owner_tin": {
+                    "type": "string"
+                },
+                "partial_quantity": {
+                    "type": "number"
+                },
+                "production_date": {
+                    "type": "string"
+                },
+                "series": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "withdrawal_date": {
+                    "type": "string"
+                },
+                "withdrawal_reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.XtraceTokenRequest": {
+            "type": "object",
+            "required": [
+                "api_key"
+            ],
+            "properties": {
+                "api_key": {
                     "type": "string"
                 }
             }
