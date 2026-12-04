@@ -2,6 +2,8 @@ package v1
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/pharma-crm-backend/domain"
@@ -270,19 +272,22 @@ func (h *CartItemHandler) TemporaryUpdate(c *gin.Context) {
 	handleResponse(c, OK, res)
 }
 
+// kassir skanerlagandan keyin Asl Belgisi javobini shundan ortiq kutmaydi
+const cartItemXtraceTimeout = 5 * time.Second
+
 // UpdateMarkings godoc
 // @Summary Update cart item markings
-// @Description Update the markings array for a specific cart item
+// @Description Markirovkani cart_item'ga qo'shadi va uning Asl Belgisi dagi (xtrace) hamda o'z bazamizdagi holatini (marking_unit_sale) qaytaradi. xTrace javob bermasa markirovka baribir qo'shiladi, xtrace null bo'ladi.
 // @Tags cart_items
 // @Security     BearerAuth
 // @Accept json
 // @Produce json
 // @Param id path string true "cart item ID"
 // @Param body body domain.AppendMarkingRequest true "Markings payload"
-// @Success 200 {object} v1.Response
+// @Success 200 {object} v1.Response{data=domain.CartItemMarkingResponse}
 // @Failure 400 {object} v1.Response
 // @Failure 404 {object} v1.Response
-// @Failure 409 {object} v1.Response
+// @Failure 409 {object} v1.Response{data=domain.CartItemMarkingResponse} "Bloklangan markirovka"
 // @Failure 500 {object} v1.Response
 // @Router /cart_item/{id}/markings [put]
 func (h *CartItemHandler) UpdateMarkings(c *gin.Context) {
@@ -302,11 +307,35 @@ func (h *CartItemHandler) UpdateMarkings(c *gin.Context) {
 
 	err := h.service.UpdateCartItemMarkings(ctx, id, &req)
 	if err != nil {
+		// bloklangan markirovka rad etilganda 409 bilan birga uning holati ham qaytadi
+		if domainErr, ok := err.(*domain.Error); ok && strings.HasPrefix(domainErr.Message, "marking.") {
+			stock, stockErr := h.service.GetCartItemMarkingStock(ctx, id, req.Marking)
+			if stockErr == nil && stock.IsBlocked {
+				handleResponse(c, CONFLICT, domain.CartItemMarkingResponse{Error: domainErr.Message, MarkingUnitSale: stock})
+				return
+			}
+		}
 		handleServiceResponse(c, nil, err)
 		return
 	}
 
-	handleResponse(c, OK, "UPDATED")
+	// markirovka allaqachon saqlangan: quyidagi xatolar so'rovni yiqitmaydi, o'sha qism null qaytadi
+	var res domain.CartItemMarkingResponse
+
+	res.MarkingUnitSale, err = h.service.GetCartItemMarkingStock(ctx, id, req.Marking)
+	if err != nil {
+		h.log.Warnf("could not get marking stock for cart_item(%s): %v", id, err)
+	}
+
+	xtraceCtx, xtraceCancel := context.WithTimeout(c.Request.Context(), cartItemXtraceTimeout)
+	defer xtraceCancel()
+
+	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, req.Marking)
+	if err != nil {
+		h.log.Warnf("could not get xtrace info for cart_item(%s): %v", id, err)
+	}
+
+	handleResponse(c, OK, res)
 }
 
 // SkipAutoOrder godoc

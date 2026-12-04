@@ -14,8 +14,24 @@ type MarkingUnitSale struct {
 	UnitPerPack    int        `gorm:"column:unit_per_pack" json:"unit_per_pack"`
 	SoldQuantity   int        `gorm:"column:sold_quantity" json:"sold_quantity"`
 	StockQuantity  int        `gorm:"column:stock_quantity" json:"stock_quantity"`
+	IsBlocked      bool       `gorm:"column:is_blocked" json:"is_blocked"`
 	CreatedAt      *time.Time `gorm:"column:created_at" json:"created_at"`
 	UpdatedAt      *time.Time `gorm:"column:updated_at" json:"updated_at"`
+}
+
+// MarkingStock: markirovkaning o'z bazamizdagi holati. IsBlocked — boshqa sotib bo'lmaydi.
+type MarkingStock struct {
+	IsBlocked     bool `gorm:"column:is_blocked" json:"is_blocked"`
+	SoldQuantity  int  `gorm:"column:sold_quantity" json:"sold_quantity"`
+	StockQuantity int  `gorm:"column:stock_quantity" json:"stock_quantity"`
+}
+
+// CartItemMarkingResponse: cart_item'ga qo'shilgan markirovka holati.
+// Tekshirib bo'lmagan qismi null bo'ladi. Error faqat bloklangan markirovka rad etilganda (409) to'ladi.
+type CartItemMarkingResponse struct {
+	Error           string        `json:"error,omitempty"`
+	Xtrace          *XtraceInfo   `json:"xtrace"`
+	MarkingUnitSale *MarkingStock `json:"marking_unit_sale"`
 }
 
 // MarkingUnitSaleQueryParams structure

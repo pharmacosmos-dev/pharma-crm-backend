@@ -177,6 +177,15 @@ definitions:
       discount_value:
         type: number
     type: object
+  domain.CartItemMarkingResponse:
+    properties:
+      error:
+        type: string
+      marking_unit_sale:
+        $ref: '#/definitions/domain.MarkingStock'
+      xtrace:
+        $ref: '#/definitions/domain.XtraceInfo'
+    type: object
   domain.CartItemRequest:
     properties:
       barcode:
@@ -1305,6 +1314,8 @@ definitions:
         type: string
       id:
         type: string
+      is_blocked:
+        type: boolean
       marking:
         type: string
       product_id:
@@ -1353,6 +1364,15 @@ definitions:
       store_name:
         type: string
       unit_quantity:
+        type: integer
+    type: object
+  domain.MarkingStock:
+    properties:
+      is_blocked:
+        type: boolean
+      sold_quantity:
+        type: integer
+      stock_quantity:
         type: integer
     type: object
   domain.MinMaxProductRequest:
@@ -3984,7 +4004,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update the markings array for a specific cart item
+      description: Markirovkani cart_item'ga qo'shadi va uning Asl Belgisi dagi (xtrace)
+        hamda o'z bazamizdagi holatini (marking_unit_sale) qaytaradi. xTrace javob
+        bermasa markirovka baribir qo'shiladi, xtrace null bo'ladi.
       parameters:
       - description: cart item ID
         in: path
@@ -4003,7 +4025,12 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/v1.Response'
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CartItemMarkingResponse'
+              type: object
         "400":
           description: Bad Request
           schema:
@@ -4013,9 +4040,14 @@ paths:
           schema:
             $ref: '#/definitions/v1.Response'
         "409":
-          description: Conflict
+          description: Bloklangan markirovka
           schema:
-            $ref: '#/definitions/v1.Response'
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CartItemMarkingResponse'
+              type: object
         "500":
           description: Internal Server Error
           schema:

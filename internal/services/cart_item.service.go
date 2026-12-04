@@ -812,7 +812,7 @@ func (s *Services) UpdateCartItemMarkings(ctx context.Context, id string, req *d
 	// 	return domain.AlreadyExistsError
 	// }
 
-	// check if marking was already sold in a finished sale
+	// check if marking is blocked and already sold in a finished sale
 	if err = s.checkMarkingNotSold(ctx, s.db, req.Marking); err != nil {
 		return err
 	}
@@ -822,7 +822,7 @@ func (s *Services) UpdateCartItemMarkings(ctx context.Context, id string, req *d
 		storeId = sale.StoreId
 	}
 
-	// check marking stock: sold in another store, fully sold or not enough units for this cart item
+	// check marking: sold in another store or blocked without enough units for this cart item
 	if err = s.checkMarkingCanCover(ctx, s.db, cartItem, req.Marking, storeId); err != nil {
 		return err
 	}
@@ -880,21 +880,52 @@ func (s *Services) checkLastInventoryCompleted(ctx context.Context, tx *gorm.DB,
 	return domain.ActiveInventoryError
 }
 
-// checkMarkingNotSold: markirovka oxirgi marta qaysi holatda qolganini tekshiradi.
-// Vozvrat alohida sales qatori bo'lib, sale_number original savdo bilan bir xil qoladi:
-// sotuv — stage 9, vozvrat — stage 11 va uning completed_at'i kechroq. Shuning uchun shu
-// markirovka uchragan qatorlardan completed_at bo'yicha eng oxirgisi olinadi:
-//
-//	stage 11 — mahsulot qaytarilgan, markirovkani qayta sotsa bo'ladi;
-//	stage 9  — hali sotilgan holatda, eski logika: xato qaytariladi.
-//
-// Qisman vozvratda ham to'g'ri ishlaydi: vozvrat qatoriga faqat qaytarilgan cart_item'lar
-// markirovkasi bilan ko'chiriladi, qaytarilmagan markirovka esa stage 9 da qolaveradi.
+// checkMarkingNotSold: donalanmaydigan dorining bloklangan markirovkasi sotilgan bo'lsa xato beradi.
+// Ruxsati bor eski markirovkani (over_sale_allowed) sotilgan bo'lsa ham yana bir marta sotish mumkin.
 func (s *Services) checkMarkingNotSold(ctx context.Context, tx *gorm.DB, marking string) error {
 	if marking == "" {
 		return nil
 	}
 
+	var blocked bool
+	err := tx.WithContext(ctx).Raw(`
+	SELECT EXISTS (
+		SELECT 1 FROM marking_unit_sales
+		WHERE marking = ? AND is_blocked
+	)`, marking).Scan(&blocked).Error
+	if err != nil {
+		s.log.Errorf("could not check blocked marking(%s): %v", marking, err)
+		return domain.InternalServerError
+	}
+	if !blocked {
+		return nil
+	}
+
+	saleNumber, err := s.getMarkingSoldSaleNumber(ctx, tx, marking)
+	if err != nil {
+		return err
+	}
+	if saleNumber == 0 {
+		return nil
+	}
+
+	return domain.NewError(
+		domain.MarkingAlreadySoldError.Code,
+		fmt.Sprintf("%s:%d", domain.MarkingAlreadySoldError.Message, saleNumber),
+	)
+}
+
+// getMarkingSoldSaleNumber: markirovka hozir sotilgan holatda bo'lsa o'sha savdo raqami, aks holda 0.
+// Vozvrat alohida sales qatori bo'lib, sale_number original savdo bilan bir xil qoladi:
+// sotuv — stage 9, vozvrat — stage 11 va uning completed_at'i kechroq. Shuning uchun shu
+// markirovka uchragan qatorlardan completed_at bo'yicha eng oxirgisi olinadi:
+//
+//	stage 11 — mahsulot qaytarilgan, markirovkani qayta sotsa bo'ladi;
+//	stage 9  — hali sotilgan holatda.
+//
+// Qisman vozvratda ham to'g'ri ishlaydi: vozvrat qatoriga faqat qaytarilgan cart_item'lar
+// markirovkasi bilan ko'chiriladi, qaytarilmagan markirovka esa stage 9 da qolaveradi.
+func (s *Services) getMarkingSoldSaleNumber(ctx context.Context, tx *gorm.DB, marking string) (int, error) {
 	query := `
 	SELECT
 		s.sale_number,
@@ -917,17 +948,14 @@ func (s *Services) checkMarkingNotSold(ctx context.Context, tx *gorm.DB, marking
 		Scan(&res)
 	if result.Error != nil {
 		s.log.Errorf("could not check sold marking: %v", result.Error)
-		return domain.InternalServerError
+		return 0, domain.InternalServerError
 	}
-	// hech qayerda uchramadi yoki oxirgi holati vozvrat — sotishga ruxsat
+	// hech qayerda uchramadi yoki oxirgi holati vozvrat
 	if result.RowsAffected == 0 || res.Stage == constants.SaleStageReturnedFinish {
-		return nil
+		return 0, nil
 	}
 
-	return domain.NewError(
-		domain.MarkingAlreadySoldError.Code,
-		fmt.Sprintf("%s:%d", domain.MarkingAlreadySoldError.Message, res.SaleNumber),
-	)
+	return res.SaleNumber, nil
 }
 
 func (s *Services) IncrementCartItemQuantity(ctx context.Context, tx *gorm.DB, id string, quantity int, totalPrice float64) (*domain.CartItem, error) {
