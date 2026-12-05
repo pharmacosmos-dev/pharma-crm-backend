@@ -21184,7 +21184,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Markirovka (URL-encoded)",
+                        "description": "Markirovka (URL-encoded): to'liq kod yoki faqat 31 belgili identifikatsiya qismi (01+GTIN+21+seriya)",
                         "name": "marking",
                         "in": "query",
                         "required": true

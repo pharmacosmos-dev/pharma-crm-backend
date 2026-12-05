@@ -17379,7 +17379,8 @@ paths:
         xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob
         bermasa xtrace null bo''ladi.'
       parameters:
-      - description: Markirovka (URL-encoded)
+      - description: 'Markirovka (URL-encoded): to''liq kod yoki faqat 31 belgili
+          identifikatsiya qismi (01+GTIN+21+seriya)'
         in: query
         name: marking
         required: true

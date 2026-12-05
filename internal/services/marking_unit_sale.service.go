@@ -403,7 +403,9 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	FROM marking_unit_sales mus
 	JOIN products p ON p.id = mus.product_id
 	LEFT JOIN stores st ON st.id = mus.store_id
-	WHERE mus.marking = ?`, marking).Scan(&res.MarkingUnitSale)
+	WHERE mus.marking = ? OR left(mus.marking, 31) = ?
+	ORDER BY (mus.marking = ?) DESC, mus.updated_at DESC
+	LIMIT 1`, marking, xtraceIdentificationCode(marking), marking).Scan(&res.MarkingUnitSale)
 	if result.Error != nil {
 		s.log.Errorf("could not get marking info(%s): %v", marking, result.Error)
 		return nil, domain.InternalServerError
@@ -438,7 +440,7 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 		AND s.stage = ?
 		AND s.completed_at >= ?
 	ORDER BY s.completed_at DESC`,
-		constants.SaleOnlineStageCanceled, marking, constants.SaleStageFinished, countedFrom).Scan(&res.Sales).Error
+		constants.SaleOnlineStageCanceled, res.Marking, constants.SaleStageFinished, countedFrom).Scan(&res.Sales).Error
 	if err != nil {
 		s.log.Errorf("could not get sales of marking(%s): %v", marking, err)
 		return nil, domain.InternalServerError

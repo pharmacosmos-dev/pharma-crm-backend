@@ -5038,7 +5038,7 @@ const xtraceLookupTimeout = 5 * time.Second
 // @Tags         products
 // @Security     BearerAuth
 // @Produce      json
-// @Param        marking  query  string  true  "Markirovka (URL-encoded)"
+// @Param        marking  query  string  true  "Markirovka (URL-encoded): to'liq kod yoki faqat 31 belgili identifikatsiya qismi (01+GTIN+21+seriya)"
 // @Success      200  {object}  v1.Response{data=domain.MarkingInfo}
 // @Failure      400  {object}  v1.Response
 // @Failure      404  {object}  v1.Response
