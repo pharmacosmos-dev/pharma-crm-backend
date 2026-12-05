@@ -279,9 +279,55 @@ func (s *Services) GetMyPayroll(
 	if len(page) == 0 {
 		return nil, domain.NotFoundError
 	}
+	payroll := page[0].EmployeePayrollRow
 
-	return &domain.MyPayrollResponse{Period: period, Payroll: page[0].EmployeePayrollRow}, nil
+	deductions := []domain.MyPayrollDeduction{}
+	if payroll.StoreId != nil {
+		err = s.db.WithContext(ctx).Raw(myPayrollDeductionsQuery, map[string]any{
+			"employee_id": employeeId,
+			"store_id":    *payroll.StoreId,
+			"year":        period.Year,
+			"month":       period.Month,
+		}).Scan(&deductions).Error
+		if err != nil {
+			s.log.Errorf("payroll: could not get my deductions: %v", err)
+			return nil, domain.InternalServerError
+		}
+	}
+	if deductions == nil {
+		deductions = []domain.MyPayrollDeduction{}
+	}
+
+	return &domain.MyPayrollResponse{
+		Period:     period,
+		Payroll:    payroll,
+		Deductions: deductions,
+	}, nil
 }
+
+// myPayrollDeductionsQuery — xodimning shu oyga tushgan ushlab qolish
+// to'lovlari, sababi (tur + izoh) bilan. Doira payrollDeductionInstallmentsSQL
+// bilan bir xil: xodim + do'kon + oy, is_paid bo'yicha filtrsiz — shuning uchun
+// summalar yig'indisi payroll'dagi deduction_*_amount'larga mos keladi.
+const myPayrollDeductionsQuery = `
+SELECT
+    dd.id                    AS deduction_detail_id,
+    COALESCE(dt.name, '')    AS deduction_type_name,
+    COALESCE(dt.code, '')    AS deduction_type_code,
+    COALESCE(dd.comment, '') AS comment,
+    i.amount                 AS amount,
+    dd.amount                AS total_amount,
+    i.seq                    AS seq,
+    dd.months_count          AS months_count,
+    i.is_paid                AS is_paid
+FROM deduction_installments i
+JOIN deduction_details dd     ON dd.id = i.deduction_detail_id
+LEFT JOIN deduction_types dt  ON dt.id = dd.deduction_type_id
+WHERE i.employee_id = CAST(@employee_id AS uuid)
+  AND i.store_id    = CAST(@store_id AS uuid)
+  AND i.year        = @year
+  AND i.month       = @month
+ORDER BY dd.created_at, i.seq`
 
 // GetStorePayrolls — do'konlar kesimidagi yig'indilar, xodimlar ro'yxatisiz.
 //

@@ -524,6 +524,20 @@ type PayrollAdvanceImportResult struct {
 type MyPayrollResponse struct {
 	Period  PayrollPeriod      `json:"period"`
 	Payroll EmployeePayrollRow `json:"payroll"`
+	Deductions []MyPayrollDeduction `json:"deductions"`
+}
+
+// MyPayrollDeduction — bitta qarzning so'ralgan oyga tushgan to'lovi.
+type MyPayrollDeduction struct {
+	DeductionDetailId string  `json:"deduction_detail_id"`
+	DeductionTypeName string  `json:"deduction_type_name"`
+	DeductionTypeCode string  `json:"deduction_type_code"`
+	Comment           string  `json:"comment"`
+	Amount            float64 `json:"amount"`       // shu oydagi to'lov
+	TotalAmount       float64 `json:"total_amount"` // qarzning to'liq summasi
+	Seq               int     `json:"seq"`          // nechanchi to'lov
+	MonthsCount       int     `json:"months_count"` // jami necha oyga bo'lingan
+	IsPaid            bool    `json:"is_paid"`
 }
 
 // PayrollRecalcResult — qo'lda qayta hisoblash natijasi. Cron tunda ishlamay
