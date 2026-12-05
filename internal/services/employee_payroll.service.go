@@ -315,13 +315,15 @@ SELECT
     COALESCE(dt.name, '')    AS deduction_type_name,
     COALESCE(dt.code, '')    AS deduction_type_code,
     COALESCE(dd.comment, '') AS comment,
-    i.amount                 AS amount,
+    COALESCE(d.comment, '')  AS deduction_comment,
+    i.amount                AS amount,
     dd.amount                AS total_amount,
     i.seq                    AS seq,
     dd.months_count          AS months_count,
     i.is_paid                AS is_paid
 FROM deduction_installments i
 JOIN deduction_details dd     ON dd.id = i.deduction_detail_id
+LEFT JOIN deductions d        ON d.id  = dd.deduction_id
 LEFT JOIN deduction_types dt  ON dt.id = dd.deduction_type_id
 WHERE i.employee_id = CAST(@employee_id AS uuid)
   AND i.store_id    = CAST(@store_id AS uuid)

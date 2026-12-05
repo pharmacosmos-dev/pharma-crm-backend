@@ -96,10 +96,10 @@ const (
 //	Staff              — FAQAT employees. Shtat holati, hisob-kitobga kirmaydi.
 //	Avanslar           — faqat employee_payrolls, ular shu oyga tegishli.
 type EmployeePayrollAdvanceRequest struct {
-	FirstName         *string `json:"first_name" binding:"omitempty,max=55" example:"John"`
-	LastName          *string `json:"last_name" binding:"omitempty,max=55" example:"Doe"`
-	Phone             *string `json:"phone" binding:"omitempty,max=20" example:"998901234567"`
-	HireDate          *string `json:"hire_date" binding:"omitempty,datetime=2006-01-02" example:"2023-01-01"`
+	FirstName         *string  `json:"first_name" binding:"omitempty,max=55" example:"John"`
+	LastName          *string  `json:"last_name" binding:"omitempty,max=55" example:"Doe"`
+	Phone             *string  `json:"phone" binding:"omitempty,max=20" example:"998901234567"`
+	HireDate          *string  `json:"hire_date" binding:"omitempty,datetime=2006-01-02" example:"2023-01-01"`
 	BirthDate         *string  `json:"birthdate" binding:"omitempty,datetime=2006-01-02" example:"1995-04-12"`
 	Passport          *string  `json:"passport" binding:"omitempty,max=50" example:"AA1234567"`
 	Staff             *string  `json:"staff" binding:"omitempty,max=100" example:"shtat"`
@@ -194,18 +194,18 @@ type PayrollManagementStatistics struct {
 }
 
 type EmployeePayrollAdvanceRow struct {
-	Id            string         `json:"id"`
-	EmployeeId    string         `json:"employee_id"`
-	RoleType      string         `json:"role_type"`
-	FirstName     string         `json:"first_name"`
-	LastName      string         `json:"last_name"`
-	Phone         string         `json:"phone"`
-	HireDate      *string        `json:"hire_date"`
-	BirthDate     *string        `json:"birthdate" gorm:"column:birthdate"`
-	StoreName     *string        `json:"store_name"`
-	Roles         pq.StringArray `json:"roles" gorm:"type:text[]" swaggertype:"array,string"`
-	Passport      string         `json:"passport" gorm:"column:passport"`
-	Staff         string         `json:"staff"`
+	Id         string         `json:"id"`
+	EmployeeId string         `json:"employee_id"`
+	RoleType   string         `json:"role_type"`
+	FirstName  string         `json:"first_name"`
+	LastName   string         `json:"last_name"`
+	Phone      string         `json:"phone"`
+	HireDate   *string        `json:"hire_date"`
+	BirthDate  *string        `json:"birthdate" gorm:"column:birthdate"`
+	StoreName  *string        `json:"store_name"`
+	Roles      pq.StringArray `json:"roles" gorm:"type:text[]" swaggertype:"array,string"`
+	Passport   string         `json:"passport" gorm:"column:passport"`
+	Staff      string         `json:"staff"`
 
 	// KpiPercent employee_payrolls'dan olinadi — shu oyda AMALDA ishlatilgan foiz.
 	KpiPercent      float64 `json:"kpi_percent"`
@@ -221,14 +221,14 @@ type EmployeePayrollAdvanceRow struct {
 
 // Query params
 type EmployeePayrollQueryParams struct {
-	EmployeeId string `form:"employee_id"`
-	StoreId    string `form:"store_id"`
-	Search     string `form:"search"`
-	Status     string `form:"status"`
-	RoleType string `form:"role_type"`
-	OutOfWorkedHours *bool `form:"out_of_worked_hours"`
-	Year             int   `form:"year"`
-	Month            int   `form:"month"`
+	EmployeeId       string `form:"employee_id"`
+	StoreId          string `form:"store_id"`
+	Search           string `form:"search"`
+	Status           string `form:"status"`
+	RoleType         string `form:"role_type"`
+	OutOfWorkedHours *bool  `form:"out_of_worked_hours"`
+	Year             int    `form:"year"`
+	Month            int    `form:"month"`
 
 	Date   string `form:"date"`
 	Limit  int    `form:"limit"`
@@ -301,10 +301,10 @@ type EmployeePayrollRow struct {
 	FirstSaleAt *time.Time `json:"first_sale_at"`
 	IsNewStore  bool       `json:"is_new_store"`
 
-	FirstName        string  `json:"first_name"`
-	LastName         string  `json:"last_name"`
-	FullName         string  `json:"full_name"`
-	PositionSnapshot string  `json:"position_snapshot"`
+	FirstName        string `json:"first_name"`
+	LastName         string `json:"last_name"`
+	FullName         string `json:"full_name"`
+	PositionSnapshot string `json:"position_snapshot"`
 	// Role — roles jadvalidagi nom(lar)i, payroll qatoriga snapshot qilingan
 	// ("Кассир", "Заведующий"). RoleType esa employees.role_type — tizimdagi
 	// rol kodi ("CASHIER", "HEADOFCASHIER"). Ikkalasi turli tushuncha.
@@ -522,22 +522,25 @@ type PayrollAdvanceImportResult struct {
 }
 
 type MyPayrollResponse struct {
-	Period  PayrollPeriod      `json:"period"`
-	Payroll EmployeePayrollRow `json:"payroll"`
+	Period     PayrollPeriod        `json:"period"`
+	Payroll    EmployeePayrollRow   `json:"payroll"`
 	Deductions []MyPayrollDeduction `json:"deductions"`
 }
 
 // MyPayrollDeduction — bitta qarzning so'ralgan oyga tushgan to'lovi.
 type MyPayrollDeduction struct {
-	DeductionDetailId string  `json:"deduction_detail_id"`
-	DeductionTypeName string  `json:"deduction_type_name"`
-	DeductionTypeCode string  `json:"deduction_type_code"`
-	Comment           string  `json:"comment"`
-	Amount            float64 `json:"amount"`       // shu oydagi to'lov
-	TotalAmount       float64 `json:"total_amount"` // qarzning to'liq summasi
-	Seq               int     `json:"seq"`          // nechanchi to'lov
-	MonthsCount       int     `json:"months_count"` // jami necha oyga bo'lingan
-	IsPaid            bool    `json:"is_paid"`
+	DeductionDetailId string `json:"deduction_detail_id"`
+	DeductionTypeName string `json:"deduction_type_name"`
+	DeductionTypeCode string `json:"deduction_type_code"`
+	// Comment — xodimga yozilgan qarzning izohi (deduction_details.comment).
+	Comment string `json:"comment"`
+	// DeductionComment — do'kon + oy sarlavhasining izohi (deductions.comment).
+	DeductionComment string  `json:"deduction_comment"`
+	Amount           float64 `json:"amount"`       // shu oydagi to'lov
+	TotalAmount      float64 `json:"total_amount"` // qarzning to'liq summasi
+	Seq              int     `json:"seq"`          // nechanchi to'lov
+	MonthsCount      int     `json:"months_count"` // jami necha oyga bo'lingan
+	IsPaid           bool    `json:"is_paid"`
 }
 
 // PayrollRecalcResult — qo'lda qayta hisoblash natijasi. Cron tunda ishlamay
