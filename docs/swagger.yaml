@@ -1329,6 +1329,10 @@ definitions:
         type: integer
       updated_at:
         type: string
+      xtrace:
+        allOf:
+        - $ref: '#/definitions/domain.XtraceInfo'
+        description: Asl Belgisi; xTrace javob bermasa null
     type: object
   domain.MarkingInfoSale:
     properties:
@@ -17371,8 +17375,9 @@ paths:
   /product/marking-info:
     get:
       description: 'Markirovka bo''yicha to''liq ma''lumot: qaysi dori, nechta sotilgan
-        (sold_quantity), nechta qolgan (stock_quantity) va savdolar tarixi (apteka,
-        xodim, sale_number, vaqt).'
+        (sold_quantity), nechta qolgan (stock_quantity), savdolar tarixi (apteka,
+        xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob
+        bermasa xtrace null bo''ladi.'
       parameters:
       - description: Markirovka (URL-encoded)
         in: query

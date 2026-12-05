@@ -28,7 +28,8 @@ type MarkingUnitSaleQueryParams struct {
 // MarkingInfo: bitta markirovka bo'yicha to'liq ma'lumot va savdolar tarixi.
 type MarkingInfo struct {
 	MarkingUnitSale
-	Sales []MarkingInfoSale `gorm:"-" json:"sales"`
+	Sales  []MarkingInfoSale `gorm:"-" json:"sales"`
+	Xtrace *XtraceInfo       `gorm:"-" json:"xtrace"` // Asl Belgisi; xTrace javob bermasa null
 }
 
 // MarkingInfoSale: markirovka qatnashgan yakunlangan savdo (stage 9).

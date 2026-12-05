@@ -21173,7 +21173,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity) va savdolar tarixi (apteka, xodim, sale_number, vaqt).",
+                "description": "Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity), savdolar tarixi (apteka, xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob bermasa xtrace null bo'ladi.",
                 "produces": [
                     "application/json"
                 ],
@@ -40780,6 +40780,14 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "xtrace": {
+                    "description": "Asl Belgisi; xTrace javob bermasa null",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.XtraceInfo"
+                        }
+                    ]
                 }
             }
         },

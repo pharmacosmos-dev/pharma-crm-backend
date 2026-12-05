@@ -5029,9 +5029,12 @@ func (h *ProductHandler) GetXtraceInfo(c *gin.Context) {
 	handleResponse(c, OK, res)
 }
 
+// GetMarkingInfo Asl Belgisi javobini shundan ortiq kutmaydi
+const xtraceLookupTimeout = 5 * time.Second
+
 // GetMarkingInfo godoc
 // @Summary      Get marking info
-// @Description  Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity) va savdolar tarixi (apteka, xodim, sale_number, vaqt).
+// @Description  Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity), savdolar tarixi (apteka, xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob bermasa xtrace null bo'ladi.
 // @Tags         products
 // @Security     BearerAuth
 // @Produce      json
@@ -5055,6 +5058,15 @@ func (h *ProductHandler) GetMarkingInfo(c *gin.Context) {
 	if err != nil {
 		handleServiceResponse(c, nil, err)
 		return
+	}
+
+	// Asl Belgisi xatosi so'rovni yiqitmaydi: xtrace null qaytadi
+	xtraceCtx, xtraceCancel := context.WithTimeout(c.Request.Context(), xtraceLookupTimeout)
+	defer xtraceCancel()
+
+	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, marking)
+	if err != nil {
+		h.log.Warnf("could not get xtrace info for marking(%s): %v", marking, err)
 	}
 
 	handleResponse(c, OK, res)
