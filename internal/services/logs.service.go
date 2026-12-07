@@ -37,6 +37,9 @@ func (s *Services) GetLogs(ctx context.Context, params *domain.LogParams) ([]dom
 
 	case params.ProviderType == "packaging":
 		return s.GetPackagingLogs(ctx, params)
+
+	case params.ProviderType == "epos_body":
+		return s.GetEposBodyLogs(ctx, params)
 	}
 
 	return nil, 0, domain.BadRequestError
@@ -127,6 +130,13 @@ func (s *Services) GetPackagingLogs(ctx context.Context, params *domain.LogParam
 		"PUT /v1/product/update-packaging-v2",
 		"PUT /v1/product/revert-packaging",
 		"PUT /v1/product/fix-packaging-quantity",
+	)
+}
+
+// GetEposBodyLogs — /sale/final ga frontend yuborgan epos_body (FinalizeSale da saveOnecLog yozadi)
+func (s *Services) GetEposBodyLogs(ctx context.Context, params *domain.LogParams) ([]domain.Log, int64, error) {
+	return s.getOnecRequestLogs(ctx, params, "epos_body",
+		"method = ?", eposRequestLogMethod,
 	)
 }
 

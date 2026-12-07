@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -238,6 +239,8 @@ type FinalSale struct {
 	PaymentTypes       []FinalPaymentType `json:"payment_types"`
 	MarkingData        []MarkingData      `json:"marking_data"`
 	EposData           [][]EposItem       `json:"epos_data"`
+	// EposBody — frontend EPOS kassaga yuboradigan so'rov, o'zgartirilmasdan onec_requests ga log sifatida yoziladi
+	EposBody json.RawMessage `json:"epos_body" swaggertype:"object"`
 }
 
 type MarkingData struct {

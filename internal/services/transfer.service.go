@@ -1060,7 +1060,8 @@ func (s *Services) sendTransferToOnec(transferId string, transferData any) {
 		return
 	}
 
-	logID := s.saveOnecLog("POST "+constants.OnecPathPerekit, transferId)
+	method := "POST " + constants.OnecPathPerekit
+	logID := s.saveOnecLog(method, fmt.Sprintf(`{"return_id":"%s","path":"%s"}`, transferId, method))
 
 	err := s.DoRequestOnec(context.Background(), transferData, constants.OnecPathPerekit)
 

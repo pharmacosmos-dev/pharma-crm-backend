@@ -1527,7 +1527,8 @@ func (s *Services) sendReturnToOnec(returnId string, returnData any) {
 		return
 	}
 
-	logID := s.saveOnecLog("POST "+constants.OnecPathVozvrat, returnId)
+	method := "POST " + constants.OnecPathVozvrat
+	logID := s.saveOnecLog(method, fmt.Sprintf(`{"return_id":"%s","path":"%s"}`, returnId, method))
 
 	err := s.DoRequestOnec(context.Background(), returnData, constants.OnecPathVozvrat)
 
@@ -1544,8 +1545,8 @@ func (s *Services) sendReturnToOnec(returnId string, returnData any) {
 	}
 }
 
-func (s *Services) saveOnecLog(method, returnId string) string {
-	payload := fmt.Sprintf(`{"return_id":"%s","path":"%s"}`, returnId, method)
+// saveOnecLog — onec_requests ga log yozadi, payload JSON matn bo'lishi kerak
+func (s *Services) saveOnecLog(method, payload string) string {
 	var logID string
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
