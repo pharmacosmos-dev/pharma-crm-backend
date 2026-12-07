@@ -15130,6 +15130,375 @@
                 }
             }
         },
+        "/liki/seller/orders/status": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Buyurtma statusini Liki'ga yuboradi (Liki: POST /seller/orders/setstatus/packs).\nstatusCode: 2 — qabul qilindi, 3 — bron qilindi (bookDate bilan, berilmasa 48 soat), 4 — bajarildi, 5 — bekor qilindi (sababi comment da).\nFaqat to'liq bekor qilish mumkin. 4 yoki 5 dan keyin status o'zgarmaydi.\nitems — Liki hujjatida majburiy, lekin tuzilishi yozilmagan: kelgan qiymat o'zgartirilmasdan uzatiladi.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Liki Seller"
+                ],
+                "summary": "Set Liki order status",
+                "parameters": [
+                    {
+                        "description": "status",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.LikiOrderStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.LikiSendResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "424": {
+                        "description": "LIKI_API_TOKEN sozlanmagan",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "502": {
+                        "description": "Liki xato qaytardi",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/liki/seller/orders/{mode}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Liki'dan buyurtmalar ro'yxatini oladi (Liki: GET /seller/orders/list/{mode}), javob o'zgartirilmasdan qaytadi.\nmode: new — yangi buyurtmalar, canceled — yopilgan/bekor qilingan.\nSana formati: \"2026-12-05 09:00:00\". pharmacy_code — stores.id.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Liki Seller"
+                ],
+                "summary": "Get Liki orders",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "new | canceled",
+                        "name": "mode",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Store ID",
+                        "name": "pharmacy_code",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page (default 1)",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "2026-12-05 00:00:00",
+                        "name": "dt_create_from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "2026-12-05 23:59:59",
+                        "name": "dt_create_to",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.LikiOrderListResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "424": {
+                        "description": "LIKI_API_TOKEN sozlanmagan",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "502": {
+                        "description": "Liki xato qaytardi",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/liki/seller/pharmacies": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.id.\nstore_ids bo'sh bo'lsa barcha faol aptekalar yuboriladi. Liki ularni 5 daqiqa ichida qo'llaydi.\nKoordinata stores.location (\"lat,long\") dan, ish vaqti stores.work_hours (\"08:00-22:00\") yoki is_fullday dan olinadi\nva haftaning 7 kuniga bir xil yoziladi. Bular noto'g'ri bo'lgan apteka yuborilmaydi va skipped da qaytadi.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Liki Seller"
+                ],
+                "summary": "Send pharmacies to Liki",
+                "parameters": [
+                    {
+                        "description": "store_ids (ixtiyoriy)",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/domain.LikiPharmaciesSendRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.LikiSendResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "424": {
+                        "description": "LIKI_API_TOKEN sozlanmagan",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "502": {
+                        "description": "Liki xato qaytardi",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/liki/seller/products": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Tovarlar ma'lumotnomasini Liki'ga yuboradi (Liki: POST /seller/products), 1000 tadan paket qilib.\nRetseptsiz va onlayn narxi (uzum) kiritilgan tovarlar yuboriladi. Tovar kodi — products.id.\nstore_id berilsa faqat shu aptekada kamida bitta butun qadog'i bor tovarlar yuboriladi.\nNomi yoki ishlab chiqaruvchisi (va davlati) yo'q tovarlar yuborilmaydi va skipped da qaytadi.\nbatches[].response — Liki javobi: 202 bo'lsa rad etilganlar errors[] da.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Liki Seller"
+                ],
+                "summary": "Send products to Liki",
+                "parameters": [
+                    {
+                        "description": "store_id (ixtiyoriy)",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/domain.LikiProductsSendRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.LikiSendResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "424": {
+                        "description": "LIKI_API_TOKEN sozlanmagan",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "502": {
+                        "description": "Liki xato qaytardi",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/liki/seller/stocks/{store_id}": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_id}).\nqty — eng katta partiyadagi butun qadoqlar soni (onlayn buyurtma bitta partiyadan yoziladi),\nprice — online_products_price (uzum) narxi, priceOffline — store_products.retail_price.\nfull_sync=true (default) bo'lsa Full-Sync: 1 yuboriladi: Liki paketda yo'q tovarlarni shu aptekadan o'chiradi.\nJavobdagi not_found_codes — Liki'da yo'q tovarlar (avval /liki/seller/products yuboring),\nnot_linked_codes — Liki hali o'z katalogiga bog'lamagan tovarlar (ularning qoldig'i saqlanmaydi).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Liki Seller"
+                ],
+                "summary": "Send store stock and prices to Liki",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Store ID",
+                        "name": "store_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Full-Sync (default true)",
+                        "name": "full_sync",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.LikiSendResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "424": {
+                        "description": "LIKI_API_TOKEN sozlanmagan",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "502": {
+                        "description": "Liki xato qaytardi",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/liki/store-product/list": {
             "get": {
                 "security": [
@@ -40506,6 +40875,225 @@
                 },
                 "type": {
                     "description": "FULL || PARTIAL || IMPORT",
+                    "type": "string"
+                }
+            }
+        },
+        "domain.LikiBatchResult": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "response": {
+                    "$ref": "#/definitions/domain.LikiSendResponse"
+                },
+                "status_code": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.LikiError": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "string"
+                },
+                "errmsg": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.LikiOrder": {
+            "type": "object",
+            "properties": {
+                "cancelReason": {
+                    "type": "string"
+                },
+                "customerPhone": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.LikiOrderItem"
+                    }
+                },
+                "orderComment": {
+                    "type": "string"
+                },
+                "orderDt": {
+                    "type": "string"
+                },
+                "orderID": {
+                    "type": "integer"
+                },
+                "orderSellerCode": {},
+                "pharmacyCode": {}
+            }
+        },
+        "domain.LikiOrderItem": {
+            "type": "object",
+            "properties": {
+                "itemPack": {
+                    "type": "number"
+                },
+                "itemPrice": {
+                    "type": "number"
+                },
+                "itemPricePack": {
+                    "type": "number"
+                },
+                "itemQuantity": {
+                    "type": "number"
+                },
+                "itemQuantityPack": {
+                    "type": "number"
+                },
+                "selProductCode": {
+                    "type": "string"
+                },
+                "selProductName": {
+                    "type": "string"
+                },
+                "selProductTmName": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.LikiOrderListResponse": {
+            "type": "object",
+            "properties": {
+                "filters": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "list": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.LikiOrder"
+                    }
+                },
+                "paginate": {
+                    "type": "object",
+                    "properties": {
+                        "lastPage": {
+                            "type": "integer"
+                        },
+                        "page": {
+                            "type": "integer"
+                        },
+                        "pageQty": {
+                            "type": "integer"
+                        }
+                    }
+                }
+            }
+        },
+        "domain.LikiOrderStatusRequest": {
+            "type": "object",
+            "required": [
+                "orderID",
+                "statusCode"
+            ],
+            "properties": {
+                "bookDate": {
+                    "type": "string"
+                },
+                "comment": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "object"
+                },
+                "orderID": {
+                    "type": "integer"
+                },
+                "orderSellerCode": {
+                    "type": "string"
+                },
+                "statusCode": {
+                    "type": "integer",
+                    "enum": [
+                        2,
+                        3,
+                        4,
+                        5
+                    ]
+                }
+            }
+        },
+        "domain.LikiPharmaciesSendRequest": {
+            "type": "object",
+            "properties": {
+                "store_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "domain.LikiProductsSendRequest": {
+            "type": "object",
+            "properties": {
+                "store_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.LikiSendResponse": {
+            "type": "object",
+            "properties": {
+                "errors": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.LikiError"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "not_found_codes": {
+                    "type": "array",
+                    "items": {}
+                },
+                "not_linked_codes": {
+                    "type": "array",
+                    "items": {}
+                }
+            }
+        },
+        "domain.LikiSendResult": {
+            "type": "object",
+            "properties": {
+                "batches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.LikiBatchResult"
+                    }
+                },
+                "sent": {
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.LikiSkipped"
+                    }
+                }
+            }
+        },
+        "domain.LikiSkipped": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "reason": {
                     "type": "string"
                 }
             }

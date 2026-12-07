@@ -139,6 +139,8 @@ func (h *Handler) InitRoutes(r *gin.Engine) {
 		// handler for external apis
 		h.NewNoorHandler(noor)
 		h.NewLikiHandler(external)
+		// Liki Seller API: ma'lumotni Liki'ga biz yuboramiz (JWT, admin)
+		h.NewLikiSellerHandler(v1)
 		// handler for partner catalog apis
 		h.NewPartnerApiHandler(public)
 		// handler for partner auth apis

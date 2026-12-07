@@ -76,6 +76,8 @@ type (
 		DmedApiToken     string `env-required:"true" yaml:"dmed_api_token" env:"DMED_API_TOKEN"`
 		OsonAptekaApiUrl string `env-required:"true" yaml:"oson_apteka_api_url" env:"OSON_APTEKA_API_URL"`
 		XtraceApiUrl     string `env-required:"false" yaml:"xtrace_api_url" env:"XTRACE_API_URL"`
+		LikiApiUrl       string `env-required:"false" yaml:"liki_api_url" env:"LIKI_API_URL"`
+		LikiApiToken     string `env-required:"false" yaml:"liki_api_token" env:"LIKI_API_TOKEN"`
 	}
 )
 
@@ -132,6 +134,9 @@ func Load() Config {
 	c.Integration.DmedApiToken = cast.ToString(GetOrReturnDefaultValue("DMED_API_TOKEN", "token"))
 	c.Integration.OsonAptekaApiUrl = cast.ToString(GetOrReturnDefaultValue("OSON_APTEKA_API_URL", "https://remains.osonapteka.uz/api/set-app-remains"))
 	c.Integration.XtraceApiUrl = cast.ToString(GetOrReturnDefaultValue("XTRACE_API_URL", "https://xtrace.aslbelgisi.uz"))
+	// Liki Seller API: qoldiq, narx, aptekalar va tovarlarni biz yuboramiz, buyurtmalarni so'rab olamiz
+	c.Integration.LikiApiUrl = cast.ToString(GetOrReturnDefaultValue("LIKI_API_URL", "https://api.liki.uz/v1"))
+	c.Integration.LikiApiToken = cast.ToString(GetOrReturnDefaultValue("LIKI_API_TOKEN", ""))
 	return c
 }
 
