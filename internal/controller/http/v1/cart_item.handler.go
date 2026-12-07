@@ -273,7 +273,7 @@ func (h *CartItemHandler) TemporaryUpdate(c *gin.Context) {
 
 // UpdateMarkings godoc
 // @Summary Update cart item markings
-// @Description Markirovkani cart_item'ga qo'shadi va uning o'z bazamizdagi holatini (marking_unit_sale) qaytaradi.
+// @Description Markirovkani cart_item'ga qo'shadi va uning Asl Belgisi dagi (xtrace) hamda o'z bazamizdagi holatini (marking_unit_sale) qaytaradi. xTrace javob bermasa markirovka baribir qo'shiladi, xtrace null bo'ladi.
 // @Tags cart_items
 // @Security     BearerAuth
 // @Accept json
@@ -321,6 +321,14 @@ func (h *CartItemHandler) UpdateMarkings(c *gin.Context) {
 	res.MarkingUnitSale, err = h.service.GetCartItemMarkingStock(ctx, id, req.Marking)
 	if err != nil {
 		h.log.Warnf("could not get marking stock for cart_item(%s): %v", id, err)
+	}
+
+	xtraceCtx, xtraceCancel := context.WithTimeout(c.Request.Context(), xtraceLookupTimeout)
+	defer xtraceCancel()
+
+	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, req.Marking)
+	if err != nil {
+		h.log.Warnf("could not get xtrace info for cart_item(%s): %v", id, err)
 	}
 
 	handleResponse(c, OK, res)

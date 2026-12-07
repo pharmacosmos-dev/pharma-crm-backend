@@ -5029,7 +5029,7 @@ func (h *ProductHandler) GetXtraceInfo(c *gin.Context) {
 	handleResponse(c, OK, res)
 }
 
-// GetMarkingInfo Asl Belgisi javobini shundan ortiq kutmaydi
+// Asl Belgisi javobini shundan ortiq kutmaydi (GetMarkingInfo, UpdateMarkings)
 const xtraceLookupTimeout = 5 * time.Second
 
 // GetMarkingInfo godoc

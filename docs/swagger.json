@@ -1309,7 +1309,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Markirovkani cart_item'ga qo'shadi va uning o'z bazamizdagi holatini (marking_unit_sale) qaytaradi.",
+                "description": "Markirovkani cart_item'ga qo'shadi va uning Asl Belgisi dagi (xtrace) hamda o'z bazamizdagi holatini (marking_unit_sale) qaytaradi. xTrace javob bermasa markirovka baribir qo'shiladi, xtrace null bo'ladi.",
                 "consumes": [
                     "application/json"
                 ],
@@ -39480,6 +39480,9 @@
                 },
                 "marking_unit_sale": {
                     "$ref": "#/definitions/domain.MarkingStock"
+                },
+                "xtrace": {
+                    "$ref": "#/definitions/domain.XtraceInfo"
                 }
             }
         },

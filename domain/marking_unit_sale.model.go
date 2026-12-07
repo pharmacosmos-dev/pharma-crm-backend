@@ -30,6 +30,7 @@ type MarkingStock struct {
 // Tekshirib bo'lmagan qismi null bo'ladi. Error faqat bloklangan markirovka rad etilganda (409) to'ladi.
 type CartItemMarkingResponse struct {
 	Error           string        `json:"error,omitempty"`
+	Xtrace          *XtraceInfo   `json:"xtrace"`
 	MarkingUnitSale *MarkingStock `json:"marking_unit_sale"`
 }
 
