@@ -1316,7 +1316,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Update the markings array for a specific cart item",
+                "description": "Markirovkani cart_item'ga qo'shadi va uning o'z bazamizdagi holatini (marking_unit_sale) qaytaradi.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1349,7 +1349,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/v1.Response"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.CartItemMarkingResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -1365,9 +1377,21 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Conflict",
+                        "description": "Bloklangan markirovka",
                         "schema": {
-                            "$ref": "#/definitions/v1.Response"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.CartItemMarkingResponse"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "500": {
@@ -39455,6 +39479,17 @@ const docTemplate = `{
                 }
             }
         },
+        "domain.CartItemMarkingResponse": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "marking_unit_sale": {
+                    "$ref": "#/definitions/domain.MarkingStock"
+                }
+            }
+        },
         "domain.CartItemRequest": {
             "type": "object",
             "properties": {
@@ -41333,6 +41368,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "is_blocked": {
+                    "type": "boolean"
+                },
                 "marking": {
                     "type": "string"
                 },
@@ -41413,6 +41451,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit_quantity": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.MarkingStock": {
+            "type": "object",
+            "properties": {
+                "is_blocked": {
+                    "type": "boolean"
+                },
+                "sold_quantity": {
+                    "type": "integer"
+                },
+                "stock_quantity": {
                     "type": "integer"
                 }
             }
