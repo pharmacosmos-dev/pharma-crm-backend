@@ -50,7 +50,7 @@ func (s *Services) CreateCartItem(ctx context.Context, req *domain.CartItemReque
 	}
 
 	// check if marking was already sold in a finished sale
-	if err = s.checkMarkingNotSold(ctx, tx, req.Marking); err != nil {
+	if err = s.checkMarkingNotSold(ctx, tx, req.Marking, sale.StoreId); err != nil {
 		_ = tx.Rollback()
 		return nil, err
 	}
@@ -812,14 +812,14 @@ func (s *Services) UpdateCartItemMarkings(ctx context.Context, id string, req *d
 	// 	return domain.AlreadyExistsError
 	// }
 
-	// check if marking is blocked and already sold in a finished sale
-	if err = s.checkMarkingNotSold(ctx, s.db, req.Marking); err != nil {
-		return err
-	}
-
 	storeId := req.StoreId
 	if storeId == "" {
 		storeId = sale.StoreId
+	}
+
+	// check if marking is already sold in a finished sale (NEW_EPOS: only blocked markings)
+	if err = s.checkMarkingNotSold(ctx, s.db, req.Marking, storeId); err != nil {
+		return err
 	}
 
 	// check marking: sold in another store or blocked without enough units for this cart item
@@ -880,25 +880,33 @@ func (s *Services) checkLastInventoryCompleted(ctx context.Context, tx *gorm.DB,
 	return domain.ActiveInventoryError
 }
 
-// checkMarkingNotSold: donalanmaydigan dorining bloklangan markirovkasi sotilgan bo'lsa xato beradi.
-// Ruxsati bor eski markirovkani (over_sale_allowed) sotilgan bo'lsa ham yana bir marta sotish mumkin.
-func (s *Services) checkMarkingNotSold(ctx context.Context, tx *gorm.DB, marking string) error {
+// checkMarkingNotSold: donalanmaydigan dorining markirovkasi sotilgan holatda bo'lsa xato beradi.
+// NEW_EPOS do'konda faqat bloklangani tekshiriladi: imkoniyati (extra_quantity) qolgan markirovkani
+// sotilgan bo'lsa ham yana sotish mumkin. Boshqa do'konlarda eski logika.
+func (s *Services) checkMarkingNotSold(ctx context.Context, tx *gorm.DB, marking, storeId string) error {
 	if marking == "" {
 		return nil
 	}
 
-	var blocked bool
-	err := tx.WithContext(ctx).Raw(`
-	SELECT EXISTS (
-		SELECT 1 FROM marking_unit_sales
-		WHERE marking = ? AND is_blocked
-	)`, marking).Scan(&blocked).Error
+	newEpos, err := s.isNewEposStore(ctx, tx, storeId)
 	if err != nil {
-		s.log.Errorf("could not check blocked marking(%s): %v", marking, err)
-		return domain.InternalServerError
+		return err
 	}
-	if !blocked {
-		return nil
+
+	if newEpos {
+		var blocked bool
+		err = tx.WithContext(ctx).Raw(`
+		SELECT EXISTS (
+			SELECT 1 FROM marking_unit_sales
+			WHERE marking = ? AND is_blocked
+		)`, marking).Scan(&blocked).Error
+		if err != nil {
+			s.log.Errorf("could not check blocked marking(%s): %v", marking, err)
+			return domain.InternalServerError
+		}
+		if !blocked {
+			return nil
+		}
 	}
 
 	saleNumber, err := s.getMarkingSoldSaleNumber(ctx, tx, marking)

@@ -904,6 +904,10 @@ definitions:
         type: number
       customer_id:
         type: string
+      epos_body:
+        description: EposBody — frontend EPOS kassaga yuboradigan so'rov, o'zgartirilmasdan
+          onec_requests ga log sifatida yoziladi
+        type: object
       epos_data:
         items:
           items:
@@ -1457,6 +1461,9 @@ definitions:
     properties:
       created_at:
         type: string
+      extra_quantity:
+        description: qoldiqdan tashqari yana sotish imkoniyati (dona)
+        type: integer
       id:
         type: string
       is_blocked:
@@ -1517,6 +1524,9 @@ definitions:
     type: object
   domain.MarkingStock:
     properties:
+      extra_quantity:
+        description: qoldiqdan tashqari yana sotish imkoniyati (dona)
+        type: integer
       is_blocked:
         type: boolean
       sold_quantity:
@@ -13714,7 +13724,7 @@ paths:
         name: end_date
         type: string
       - description: Type might be -> (payme, click, alif, epos, dmed, uzum, revolution,
-          max_price, transfers, return, packaging)
+          max_price, transfers, return, packaging, epos_body)
         in: query
         name: provider_type
         type: string
@@ -23361,6 +23371,14 @@ paths:
         in: query
         name: store_id
         type: string
+      - collectionFormat: multi
+        description: STORE IDS (РОП uchun faqat o'ziga biriktirilgan do'konlar bilan
+          kesishmasi olinadi)
+        in: query
+        items:
+          type: string
+        name: store_ids
+        type: array
       - description: SEARCH KEY
         in: query
         name: search

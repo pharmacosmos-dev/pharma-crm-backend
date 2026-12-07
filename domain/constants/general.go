@@ -18,6 +18,8 @@ const (
 	DateTimeFormatRFC3339                   = "2006-01-02T15:04:05"
 	DefaultLimit                            = 10
 	DefaultOffset                           = 0
+	// stores.ofd_type: shu do'konlarda markirovkaning yangi logikasi (extra_quantity, is_blocked) ishlaydi
+	OfdTypeNewEpos                          = "NEW_EPOS"
 	SumsToTiyns                             = 100
 	NoValue                                 = ""
 	HeaderContentType                       = "Content-Type"

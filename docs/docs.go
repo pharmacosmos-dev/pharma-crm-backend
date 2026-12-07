@@ -15778,7 +15778,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Type might be -\u003e (payme, click, alif, epos, dmed, uzum, revolution, max_price, transfers, return, packaging)",
+                        "description": "Type might be -\u003e (payme, click, alif, epos, dmed, uzum, revolution, max_price, transfers, return, packaging, epos_body)",
                         "name": "provider_type",
                         "in": "query"
                     },
@@ -30594,6 +30594,16 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "STORE IDS (РОП uchun faqat o'ziga biriktirilgan do'konlar bilan kesishmasi olinadi)",
+                        "name": "store_ids",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "SEARCH KEY",
                         "name": "search",
@@ -40533,6 +40543,10 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "string"
                 },
+                "epos_body": {
+                    "description": "EposBody — frontend EPOS kassaga yuboradigan so'rov, o'zgartirilmasdan onec_requests ga log sifatida yoziladi",
+                    "type": "object"
+                },
                 "epos_data": {
                     "type": "array",
                     "items": {
@@ -41368,6 +41382,10 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "extra_quantity": {
+                    "description": "qoldiqdan tashqari yana sotish imkoniyati (dona)",
+                    "type": "integer"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -41461,6 +41479,10 @@ const docTemplate = `{
         "domain.MarkingStock": {
             "type": "object",
             "properties": {
+                "extra_quantity": {
+                    "description": "qoldiqdan tashqari yana sotish imkoniyati (dona)",
+                    "type": "integer"
+                },
                 "is_blocked": {
                     "type": "boolean"
                 },

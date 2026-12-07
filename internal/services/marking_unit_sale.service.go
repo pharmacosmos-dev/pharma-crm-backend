@@ -17,16 +17,21 @@ import (
 // Qator markirovka birinchi marta yakunlangan savdoda uchraganda yaratiladi.
 //
 // Aptekalarda ochilgan pachkaning o'zi bor, lekin markirovkasi sotilgan deb turishi mumkin. Shuning
-// uchun eski markirovkalardan (over_sale_allowed) bir marta qoldig'idan ortiq, ko'pi bilan bir pachka
-// sotish mumkin. Keyin faqat qoldiq bo'yicha sotiladi, yangi markirovkalar esa doim shunday.
-// is_blocked ni baza hisoblaydi: qoldiq 0 va ruxsat yo'q. Vozvratda qoldiq qaytsa false bo'ladi.
+// uchun eski markirovkalarda imkoniyat (extra_quantity) bor: qoldiqdan tashqari yana shuncha dona
+// sotish mumkin. Sotuvda avval qoldiqdan, yetmasa imkoniyatdan olinadi; imkoniyat bir necha savdoda
+// ishlatiladi. Qoida: stock_quantity + extra_quantity hech qachon bir pachkadan oshmaydi.
+// Yangi markirovkalarda imkoniyat 0.
+// is_blocked ni baza hisoblaydi: qoldiq ham, imkoniyat ham 0. Vozvratda qoldiq qaytsa false bo'ladi.
+//
+// Imkoniyat faqat ofd_type = NEW_EPOS do'konlarda ishlaydi (isNewEposStore). Boshqa do'konlarda
+// eski logika: faqat qoldiq bo'yicha sotiladi, extra_quantity ishlatilmaydi va o'zgarmaydi.
 
 type markingUnitSale struct {
-	Id              string
-	UnitPerPack     int
-	SoldQuantity    int
-	StockQuantity   int
-	OverSaleAllowed bool
+	Id            string
+	UnitPerPack   int
+	SoldQuantity  int
+	StockQuantity int
+	ExtraQuantity int
 }
 
 type markingCartItem struct {
@@ -40,20 +45,39 @@ type markingCartItem struct {
 	Markings       utils.StringArray `gorm:"type:text[]"`
 }
 
-// getMarkingAvailableUnits: har bir markirovkadan yana nechta dona sotish mumkin.
-// Ruxsati bor yoki jadvalda yo'q markirovka — unit_per_pack dona, qolganlari — faqat qoldig'i.
-func (s *Services) getMarkingAvailableUnits(ctx context.Context, tx *gorm.DB, markings []string, unitPerPack int) (map[string]int, error) {
+// isNewEposStore: do'konda markirovkaning yangi logikasi ishlaydimi (stores.ofd_type = NEW_EPOS).
+func (s *Services) isNewEposStore(ctx context.Context, tx *gorm.DB, storeId string) (bool, error) {
+	if storeId == "" {
+		return false, nil
+	}
+
+	var ok bool
+	err := tx.WithContext(ctx).
+		Raw(`SELECT EXISTS (SELECT 1 FROM stores WHERE id = ? AND ofd_type = ?)`, storeId, constants.OfdTypeNewEpos).
+		Scan(&ok).Error
+	if err != nil {
+		s.log.Errorf("could not get ofd_type of store(%s): %v", storeId, err)
+		return false, domain.InternalServerError
+	}
+
+	return ok, nil
+}
+
+// getMarkingAvailableUnits: har bir markirovkadan yana nechta dona sotish mumkin —
+// NEW_EPOS do'konda qoldiq + imkoniyat, boshqalarida faqat qoldiq.
+// Jadvalda yo'q markirovka hali ochilmagan pachka — unit_per_pack dona.
+func (s *Services) getMarkingAvailableUnits(ctx context.Context, tx *gorm.DB, markings []string, unitPerPack int, newEpos bool) (map[string]int, error) {
 	res := make(map[string]int, len(markings))
 	if len(markings) == 0 {
 		return res, nil
 	}
 
 	var rows []struct {
-		Marking       string
-		StockQuantity int
+		Marking   string
+		Available int
 	}
 	err := tx.WithContext(ctx).
-		Raw(`SELECT marking, stock_quantity FROM marking_unit_sales WHERE marking IN ? AND NOT over_sale_allowed`, markings).
+		Raw(`SELECT marking, stock_quantity + CASE WHEN ? THEN extra_quantity ELSE 0 END AS available FROM marking_unit_sales WHERE marking IN ?`, newEpos, markings).
 		Scan(&rows).Error
 	if err != nil {
 		s.log.Errorf("could not get marking_unit_sales stock: %v", err)
@@ -64,7 +88,7 @@ func (s *Services) getMarkingAvailableUnits(ctx context.Context, tx *gorm.DB, ma
 		res[m] = max(unitPerPack, 1)
 	}
 	for _, r := range rows {
-		res[r.Marking] = r.StockQuantity
+		res[r.Marking] = r.Available
 	}
 
 	return res, nil
@@ -72,18 +96,23 @@ func (s *Services) getMarkingAvailableUnits(ctx context.Context, tx *gorm.DB, ma
 
 // GetCartItemMarkingStock: cart_item'dagi markirovkaning sotilgan/qolgan donasi va bloklangani.
 // Jadvalda yo'q markirovka hali ochilmagan pachka — unit_per_pack dona.
+// NEW_EPOS bo'lmagan do'konda imkoniyat ishlamaydi: extra_quantity 0, qoldiq 0 bo'lsa bloklangan.
 func (s *Services) GetCartItemMarkingStock(ctx context.Context, cartItemId, marking string) (*domain.MarkingStock, error) {
 	var res domain.MarkingStock
 	result := s.db.WithContext(ctx).Raw(`
 	SELECT
-		COALESCE(mus.is_blocked, false) AS is_blocked,
+		CASE WHEN st.ofd_type = ? THEN COALESCE(mus.is_blocked, false)
+			ELSE COALESCE(mus.stock_quantity = 0, false) END AS is_blocked,
 		COALESCE(mus.sold_quantity, 0) AS sold_quantity,
-		COALESCE(mus.stock_quantity, GREATEST(p.unit_per_pack, 1)) AS stock_quantity
+		COALESCE(mus.stock_quantity, GREATEST(p.unit_per_pack, 1)) AS stock_quantity,
+		CASE WHEN st.ofd_type = ? THEN COALESCE(mus.extra_quantity, 0) ELSE 0 END AS extra_quantity
 	FROM cart_items ci
+	JOIN sales s ON s.id = ci.sale_id
+	LEFT JOIN stores st ON st.id = s.store_id
 	JOIN store_products sp ON sp.id = ci.store_product_id
 	JOIN products p ON p.id = sp.product_id
 	LEFT JOIN marking_unit_sales mus ON mus.marking = ?
-	WHERE ci.id = ?`, marking, cartItemId).Scan(&res)
+	WHERE ci.id = ?`, constants.OfdTypeNewEpos, constants.OfdTypeNewEpos, marking, cartItemId).Scan(&res)
 	if result.Error != nil {
 		s.log.Errorf("could not get marking stock of cart_item(%s): %v", cartItemId, result.Error)
 		return nil, domain.InternalServerError
@@ -144,8 +173,8 @@ func (s *Services) checkMarkingStore(ctx context.Context, tx *gorm.DB, marking, 
 
 // checkMarkingCanCover: cart_item'ga yangi markirovka qo'shishdan oldin tekshiradi.
 //   - markirovka boshqa aptekada sotilgan — o'sha apteka, sotilgan va qolgan donalar bilan;
-//   - bloklangan (qoldig'i 0 va ruxsati yo'q) — markirovka to'liq sotilgan;
-//   - ruxsati yo'q va qoldig'i cart_item'ning hali markirovka bilan qoplanmagan
+//   - bloklangan (qoldig'i ham, imkoniyati ham 0) — markirovka to'liq sotilgan;
+//   - qoldiq + imkoniyat cart_item'ning hali markirovka bilan qoplanmagan
 //     donalaridan kam — yetmaydi.
 //
 // To'liq pachka yetmasa xato berilmaydi: kassir keyingi pachka markirovkasini skanerlaydi.
@@ -171,7 +200,12 @@ func (s *Services) checkMarkingCanCover(ctx context.Context, tx *gorm.DB, cartIt
 	}
 	unitPerPack := max(product.UnitPerPack, 1)
 
-	available, err := s.getMarkingAvailableUnits(ctx, tx, append([]string{marking}, cartItem.Markings...), unitPerPack)
+	newEpos, err := s.isNewEposStore(ctx, tx, storeId)
+	if err != nil {
+		return err
+	}
+
+	available, err := s.getMarkingAvailableUnits(ctx, tx, append([]string{marking}, cartItem.Markings...), unitPerPack, newEpos)
 	if err != nil {
 		return err
 	}
@@ -194,10 +228,16 @@ func (s *Services) checkMarkingCanCover(ctx context.Context, tx *gorm.DB, cartIt
 // validateSaleMarkingStock: FinalSale'da (fiskallashdan oldin) savdodagi markirovkalar
 // donalarni qoplay olishini tekshiradi — ApplyMarkingUnitSale bilan bir xil taqsimlash.
 // Bir markirovka savdoning bir nechta cart_item'ida bo'lsa ham qoldig'i umumiy hisoblanadi.
-// Xato faqat qoplanmay qolgan cart_item'da ruxsatsiz, qisman sotilgan markirovka bo'lsa beriladi,
+// Xato faqat qoplanmay qolgan cart_item'da bir pachkadan kam qolgan markirovka bo'lsa beriladi,
 // aks holda markirovkasi to'liq skanerlanmagan oddiy savdolar to'xtab qolardi.
 func (s *Services) validateSaleMarkingStock(ctx context.Context, tx *gorm.DB, saleId string) error {
 	items, err := s.getMarkingCartItems(ctx, tx, saleId)
+	if err != nil || len(items) == 0 {
+		return err
+	}
+
+	// savdoning hamma cart_item'lari bitta do'konda
+	newEpos, err := s.isNewEposStore(ctx, tx, items[0].StoreId)
 	if err != nil {
 		return err
 	}
@@ -212,7 +252,7 @@ func (s *Services) validateSaleMarkingStock(ctx context.Context, tx *gorm.DB, sa
 				unknown = append(unknown, m)
 			}
 		}
-		fetched, err := s.getMarkingAvailableUnits(ctx, tx, unknown, unitPerPack)
+		fetched, err := s.getMarkingAvailableUnits(ctx, tx, unknown, unitPerPack, newEpos)
 		if err != nil {
 			return err
 		}
@@ -268,7 +308,7 @@ func (s *Services) getMarkingCartItems(ctx context.Context, tx *gorm.DB, saleId 
 func (s *Services) lockMarkingUnitSale(ctx context.Context, tx *gorm.DB, marking string) (*markingUnitSale, bool, error) {
 	var res markingUnitSale
 	result := tx.WithContext(ctx).
-		Raw(`SELECT id, unit_per_pack, sold_quantity, stock_quantity, over_sale_allowed FROM marking_unit_sales WHERE marking = ? FOR UPDATE`, marking).
+		Raw(`SELECT id, unit_per_pack, sold_quantity, stock_quantity, extra_quantity FROM marking_unit_sales WHERE marking = ? FOR UPDATE`, marking).
 		Scan(&res)
 	if result.Error != nil {
 		s.log.Errorf("could not lock marking_unit_sale(%s): %v", marking, result.Error)
@@ -278,126 +318,176 @@ func (s *Services) lockMarkingUnitSale(ctx context.Context, tx *gorm.DB, marking
 	return &res, result.RowsAffected > 0, nil
 }
 
-// moveMarkingUnits: soldDiff > 0 — sotuv, < 0 — vozvrat. Ortiqcha sotilgan donalar qaytganda
-// qoldiq bir pachkadan oshib ketmaydi.
-func (s *Services) moveMarkingUnits(ctx context.Context, tx *gorm.DB, id string, soldDiff int) error {
+// sellMarkingUnits: sotuvni yozadi — fromStock dona qoldiqdan, fromExtra dona imkoniyatdan.
+// Ikkalasi ham sold_quantity ga qo'shiladi.
+func (s *Services) sellMarkingUnits(ctx context.Context, tx *gorm.DB, id string, fromStock, fromExtra int) error {
 	err := tx.WithContext(ctx).Exec(`
 	UPDATE marking_unit_sales
 	SET
 		sold_quantity  = sold_quantity + ?,
-		stock_quantity = LEAST(stock_quantity - ?, unit_per_pack),
+		stock_quantity = stock_quantity - ?,
+		extra_quantity = extra_quantity - ?,
 		updated_at     = NOW()
-	WHERE id = ?`, soldDiff, soldDiff, id).Error
+	WHERE id = ?`, fromStock+fromExtra, fromStock, fromExtra, id).Error
 	if err != nil {
-		s.log.Errorf("could not update marking_unit_sale(%s): %v", id, err)
+		s.log.Errorf("could not sell marking_unit_sale(%s): %v", id, err)
 		return domain.InternalServerError
 	}
 
 	return nil
 }
 
-// sellMarkingOverStock: bir martalik ruxsat bilan qoldiqdan ortiq sotilgan donalarni yozadi va
-// ruxsatni o'chiradi. Bu paytda qoldiq allaqachon 0.
-func (s *Services) sellMarkingOverStock(ctx context.Context, tx *gorm.DB, marking string, units int) error {
+// returnMarkingUnits: vozvrat — sold_quantity kamayadi, donalar qoldiqqa qaytadi.
+// Qoldiq + imkoniyat bir pachkadan oshmaydi (imkoniyatdan sotilgan dona qaytsa ham), qoldiq esa
+// vozvratda hech qachon kamaymaydi.
+func (s *Services) returnMarkingUnits(ctx context.Context, tx *gorm.DB, id string, units int) error {
 	err := tx.WithContext(ctx).Exec(`
 	UPDATE marking_unit_sales
-	SET sold_quantity = sold_quantity + ?, over_sale_allowed = false, updated_at = NOW()
-	WHERE marking = ?`, units, marking).Error
+	SET
+		sold_quantity  = sold_quantity - ?,
+		stock_quantity = GREATEST(stock_quantity, LEAST(stock_quantity + ?, unit_per_pack - extra_quantity)),
+		updated_at     = NOW()
+	WHERE id = ?`, units, units, id).Error
 	if err != nil {
-		s.log.Errorf("could not sell over stock marking_unit_sale(%s): %v", marking, err)
+		s.log.Errorf("could not return marking_unit_sale(%s): %v", id, err)
 		return domain.InternalServerError
 	}
 
 	return nil
+}
+
+// returnMarkingUnitsOld: eski logika (NEW_EPOS bo'lmagan do'kon) — donalar qoldiqqa qaytadi,
+// qoldiq bir pachkadan oshmaydi. Qoldiq + imkoniyat ham bir pachkadan oshmasligi uchun
+// imkoniyat kerak bo'lsa kamaytiriladi (do'kon keyin NEW_EPOS ga o'tsa ham hisob to'g'ri qoladi).
+func (s *Services) returnMarkingUnitsOld(ctx context.Context, tx *gorm.DB, id string, units int) error {
+	err := tx.WithContext(ctx).Exec(`
+	UPDATE marking_unit_sales
+	SET
+		sold_quantity  = sold_quantity - ?,
+		stock_quantity = LEAST(stock_quantity + ?, unit_per_pack),
+		extra_quantity = LEAST(extra_quantity, unit_per_pack - LEAST(stock_quantity + ?, unit_per_pack)),
+		updated_at     = NOW()
+	WHERE id = ?`, units, units, units, id).Error
+	if err != nil {
+		s.log.Errorf("could not return marking_unit_sale(%s): %v", id, err)
+		return domain.InternalServerError
+	}
+
+	return nil
+}
+
+// prepareMarkingUnitSale: markirovka qatorini (yo'q bo'lsa) yaratadi va FOR UPDATE bilan oladi.
+func (s *Services) prepareMarkingUnitSale(ctx context.Context, tx *gorm.DB, item *markingCartItem, marking string, unitPerPack int, newEpos bool) (*markingUnitSale, error) {
+	// store_id/store_product_id — markirovka birinchi sotilgan do'kon; migratsiyagacha
+	// yaratilgan qatorlarda ular bo'sh, shuning uchun keyingi savdoda to'ldiriladi.
+	// Ikkalasi faqat birga yoziladi: store_product o'chirilib store_product_id NULL
+	// bo'lib qolsa ham, boshqa do'konning store_product_id si yozilib ketmaydi.
+	var inserted bool
+	err := tx.WithContext(ctx).Raw(`
+	INSERT INTO marking_unit_sales (marking, product_id, store_id, store_product_id, unit_per_pack, sold_quantity, stock_quantity)
+	VALUES (?, ?, ?, ?, ?, 0, ?)
+	ON CONFLICT (marking) DO UPDATE SET
+		store_id         = EXCLUDED.store_id,
+		store_product_id = EXCLUDED.store_product_id
+	WHERE marking_unit_sales.store_id IS NULL
+	RETURNING (xmax = 0) AS inserted`,
+		marking, item.ProductId, item.StoreId, item.StoreProductId, unitPerPack, unitPerPack).Scan(&inserted).Error
+	if err != nil {
+		s.log.Errorf("could not insert marking_unit_sale(%s): %v", marking, err)
+		return nil, domain.InternalServerError
+	}
+
+	row, _, err := s.lockMarkingUnitSale(ctx, tx, marking)
+	if err != nil {
+		return nil, err
+	}
+
+	// jadval paydo bo'lishidan oldin sotilgan donalanmaydigan pachka: u sotilgan deb yoziladi va
+	// ochilgan pachka uchun 1 dona imkoniyat beriladi — bu savdo shu imkoniyatdan oladi.
+	// Eski logikada bunday markirovka skanerda rad etiladi, shuning uchun faqat NEW_EPOS.
+	if newEpos && inserted && unitPerPack == 1 {
+		saleNumber, err := s.getMarkingSoldSaleNumber(ctx, tx, marking)
+		if err != nil {
+			return nil, err
+		}
+		if saleNumber != 0 {
+			err = tx.WithContext(ctx).Exec(`
+			UPDATE marking_unit_sales
+			SET sold_quantity = 1, stock_quantity = 0, extra_quantity = 1, updated_at = NOW()
+			WHERE id = ?`, row.Id).Error
+			if err != nil {
+				s.log.Errorf("could not mark pre-table sale of marking_unit_sale(%s): %v", marking, err)
+				return nil, domain.InternalServerError
+			}
+			row.SoldQuantity, row.StockQuantity, row.ExtraQuantity = 1, 0, 1
+		}
+	}
+
+	return row, nil
 }
 
 // ApplyMarkingUnitSale: savdo yakunlanganda (stage 9) cart_item.unit_quantity markirovkalar
-// bo'yicha ketma-ket taqsimlanadi: har bir markirovkadan qoldig'i yetguncha olinadi,
-// sold_quantity ga qo'shiladi va stock_quantity dan ayriladi. Qoldiqlar yetmasa,
-// markirovkalarning bir martalik ruxsati ishlatiladi.
+// bo'yicha ketma-ket taqsimlanadi: avval hamma markirovkalarning qoldig'idan (stock_quantity),
+// yetmasa imkoniyatidan (extra_quantity, faqat NEW_EPOS do'konda) olinadi va sold_quantity ga qo'shiladi.
 func (s *Services) ApplyMarkingUnitSale(ctx context.Context, tx *gorm.DB, saleId string) error {
 	items, err := s.getMarkingCartItems(ctx, tx, saleId)
+	if err != nil || len(items) == 0 {
+		return err
+	}
+
+	// savdoning hamma cart_item'lari bitta do'konda
+	newEpos, err := s.isNewEposStore(ctx, tx, items[0].StoreId)
 	if err != nil {
 		return err
 	}
 
-	// shu savdoda markirovkadan qoldig'idan tashqari yana nechta dona sotish mumkin
-	overStock := map[string]int{}
-
-	for _, item := range items {
+	for i := range items {
+		item := &items[i]
 		unitPerPack := max(item.UnitPerPack, 1)
 		remaining := item.UnitQuantity
+
+		// qulflangan qatorlar: imkoniyatdan olishda qayta o'qilmaydi
+		rows := make([]*markingUnitSale, 0, len(item.Markings))
+		seen := make(map[string]bool, len(item.Markings))
 
 		for _, marking := range item.Markings {
 			if remaining <= 0 {
 				break
 			}
-
-			// store_id/store_product_id — markirovka birinchi sotilgan do'kon; migratsiyagacha
-			// yaratilgan qatorlarda ular bo'sh, shuning uchun keyingi savdoda to'ldiriladi.
-			// Ikkalasi faqat birga yoziladi: store_product o'chirilib store_product_id NULL
-			// bo'lib qolsa ham, boshqa do'konning store_product_id si yozilib ketmaydi.
-			var inserted bool
-			err = tx.WithContext(ctx).Raw(`
-			INSERT INTO marking_unit_sales (marking, product_id, store_id, store_product_id, unit_per_pack, sold_quantity, stock_quantity)
-			VALUES (?, ?, ?, ?, ?, 0, ?)
-			ON CONFLICT (marking) DO UPDATE SET
-				store_id         = EXCLUDED.store_id,
-				store_product_id = EXCLUDED.store_product_id
-			WHERE marking_unit_sales.store_id IS NULL
-			RETURNING (xmax = 0) AS inserted`,
-				marking, item.ProductId, item.StoreId, item.StoreProductId, unitPerPack, unitPerPack).Scan(&inserted).Error
-			if err != nil {
-				s.log.Errorf("could not insert marking_unit_sale(%s): %v", marking, err)
-				return domain.InternalServerError
+			if seen[marking] {
+				continue
 			}
+			seen[marking] = true
 
-			row, _, err := s.lockMarkingUnitSale(ctx, tx, marking)
+			row, err := s.prepareMarkingUnitSale(ctx, tx, item, marking, unitPerPack, newEpos)
 			if err != nil {
 				return err
 			}
-
-			// jadval paydo bo'lishidan oldin sotilgan pachka: bu savdo uning bir martalik ruxsati
-			if inserted && unitPerPack == 1 {
-				saleNumber, err := s.getMarkingSoldSaleNumber(ctx, tx, marking)
-				if err != nil {
-					return err
-				}
-				if saleNumber != 0 {
-					if err = s.moveMarkingUnits(ctx, tx, row.Id, 1); err != nil {
-						return err
-					}
-					row.StockQuantity = 0
-					row.OverSaleAllowed = true
-				}
-			}
-
-			if _, ok := overStock[marking]; !ok {
-				overStock[marking] = 0
-				if row.OverSaleAllowed {
-					overStock[marking] = max(unitPerPack-row.StockQuantity, 0)
-				}
-			}
+			rows = append(rows, row)
 
 			take := min(row.StockQuantity, remaining)
 			if take <= 0 {
 				continue
 			}
-			if err = s.moveMarkingUnits(ctx, tx, row.Id, take); err != nil {
+			if err = s.sellMarkingUnits(ctx, tx, row.Id, take, 0); err != nil {
 				return err
 			}
+			row.StockQuantity -= take
 			remaining -= take
 		}
 
-		for _, marking := range item.Markings {
-			take := min(overStock[marking], remaining)
+		for _, row := range rows {
+			if remaining <= 0 || !newEpos {
+				break
+			}
+			take := min(row.ExtraQuantity, remaining)
 			if take <= 0 {
 				continue
 			}
-			if err = s.sellMarkingOverStock(ctx, tx, marking, take); err != nil {
+			if err = s.sellMarkingUnits(ctx, tx, row.Id, 0, take); err != nil {
 				return err
 			}
-			overStock[marking] -= take
+			row.ExtraQuantity -= take
 			remaining -= take
 		}
 
@@ -411,11 +501,22 @@ func (s *Services) ApplyMarkingUnitSale(ctx context.Context, tx *gorm.DB, saleId
 }
 
 // ReverseMarkingUnitSale: vozvrat yakunlanganda (stage 11) qaytarilgan dona markirovkalar
-// bo'yicha sold_quantity dan ayriladi va stock_quantity ga qo'shiladi.
+// bo'yicha sold_quantity dan ayriladi va stock_quantity ga qo'shiladi
+// (NEW_EPOS do'konda returnMarkingUnits, boshqalarida returnMarkingUnitsOld).
 func (s *Services) ReverseMarkingUnitSale(ctx context.Context, tx *gorm.DB, saleId string) error {
 	items, err := s.getMarkingCartItems(ctx, tx, saleId)
+	if err != nil || len(items) == 0 {
+		return err
+	}
+
+	// savdoning hamma cart_item'lari bitta do'konda
+	newEpos, err := s.isNewEposStore(ctx, tx, items[0].StoreId)
 	if err != nil {
 		return err
+	}
+	returnUnits := s.returnMarkingUnitsOld
+	if newEpos {
+		returnUnits = s.returnMarkingUnits
 	}
 
 	for _, item := range items {
@@ -438,7 +539,7 @@ func (s *Services) ReverseMarkingUnitSale(ctx context.Context, tx *gorm.DB, sale
 			if take <= 0 {
 				continue
 			}
-			if err = s.moveMarkingUnits(ctx, tx, row.Id, -take); err != nil {
+			if err = returnUnits(ctx, tx, row.Id, take); err != nil {
 				return err
 			}
 			remaining -= take
