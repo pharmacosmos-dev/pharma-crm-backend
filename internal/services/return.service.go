@@ -549,6 +549,10 @@ func (s *Services) ReturnList(ctx context.Context, param *domain.ReturnParam) ([
 	if param.StoreId != "" {
 		query = query.Where("transfers.from_store_id = ? ", param.StoreId)
 	}
+	// filter by store ids (РОП: o'ziga biriktirilgan do'konlar)
+	if len(param.StoreIds) > 0 {
+		query = query.Where("transfers.from_store_id IN ?", param.StoreIds)
+	}
 	if param.CompanyId != "" {
 		query = query.Joins("LEFT JOIN stores st ON transfers.from_store_id = st.id").
 			Where("st.company_id = ?", param.CompanyId)

@@ -135,6 +135,7 @@ func (h *ReturnHandler) Get(c *gin.Context) {
 // @Param 	limit query int false "LIMIT"
 // @Param 	offset query int false "OFFSET"
 // @Param   store_id query string false "STORE ID"
+// @Param   store_ids query []string false "STORE IDS (РОП uchun faqat o'ziga biriktirilgan do'konlar bilan kesishmasi olinadi)" collectionFormat(multi)
 // @Param   search 	query string false "SEARCH KEY"
 // @Param   status 	query string false "STATUS (0->new|1->sent|2->completed)"
 // @Param   type		query string false "type"
@@ -157,8 +158,13 @@ func (h *ReturnHandler) List(c *gin.Context) {
 		return
 	}
 
-	// check if employee is not admin or superadmin
-	if !utils.In(user.Role, constants.AllAdminRoles...) {
+	// РОП (regional_sales_manager) — faqat o'ziga biriktirilgan do'konlar (store_ids)
+	if scope, ok := newRopAptekaScope(user, params.StoreIds, params.StoreId, nil); ok {
+		params.StoreIds = scope.StoreIds
+		params.StoreId = scope.StoreId
+		params.CompanyId = scope.CompanyId
+	} else if !utils.In(user.Role, constants.AllAdminRoles...) {
+		// check if employee is not admin or superadmin
 		if user.StoreId != "" {
 			params.StoreId = user.StoreId
 		}
