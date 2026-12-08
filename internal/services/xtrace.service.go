@@ -62,6 +62,22 @@ func xtraceIdentificationCode(marking string) string {
 	return code
 }
 
+// gtinFromMarking: markirovkadan GTIN — "01" dan keyingi 14 raqam.
+// 0104780049626862217Swi... -> 04780049626862. Format boshqacha bo'lsa "".
+func gtinFromMarking(marking string) string {
+	code := xtraceIdentificationCode(marking)
+	if len(code) < 16 || !strings.HasPrefix(code, "01") {
+		return ""
+	}
+	gtin := code[2:16]
+	for _, r := range gtin {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return gtin
+}
+
 // GetXtraceInfo: markirovkaning xTrace'dagi holati — kimniki, sotish mumkinmi, seriyasi va muddati.
 func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.XtraceInfo, error) {
 	code := xtraceIdentificationCode(marking)
@@ -157,7 +173,12 @@ func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.X
 	expired := err == nil && expiresAt.Before(time.Now())
 	res.CanSell = res.IsOurs && res.Status == xtraceStatusIntroduced && !expired
 
-	res.UnitPerPack, err = s.getUnitPerPackByGtin(ctx, res.Gtin)
+	// shtrix-kod markirovkaning o'zidan olinadi, xTrace GTIN bermasa ham ishlaydi
+	gtin := gtinFromMarking(marking)
+	if gtin == "" {
+		gtin = res.Gtin
+	}
+	res.UnitPerPack, err = s.getUnitPerPackByGtin(ctx, gtin)
 	if err != nil {
 		return nil, err
 	}
