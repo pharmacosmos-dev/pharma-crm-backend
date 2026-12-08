@@ -197,7 +197,8 @@ func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.X
 }
 
 // getUnitPerPackByGtin: qutidagi dona soni. Barcode bazada GTIN'ning boshidagi nollarsiz saqlanadi.
-// Mahsulot topilmasa yoki shu barcode'li mahsulotlarda soni har xil bo'lsa nil — taxmin qilinmaydi.
+// Faqat tasdiqlangan product_barcodes (completed) dan olinadi — products.barcode da bir barcode
+// bir nechta mahsulotga xato yozilgan bo'lishi mumkin. Topilmasa yoki soni har xil bo'lsa nil.
 func (s *Services) getUnitPerPackByGtin(ctx context.Context, gtin string) (*int, error) {
 	barcode := strings.TrimLeft(gtin, "0")
 	if barcode == "" {
@@ -206,13 +207,11 @@ func (s *Services) getUnitPerPackByGtin(ctx context.Context, gtin string) (*int,
 
 	var units []int
 	err := s.db.WithContext(ctx).Raw(`
-	SELECT DISTINCT unit_per_pack
-	FROM products
-	WHERE unit_per_pack > 0 AND id IN (
-		SELECT id FROM products WHERE barcode = ?
-		UNION
-		SELECT product_id FROM product_barcodes WHERE barcode = ? AND status = ?
-	)`, barcode, barcode, constants.GeneralStatusCompleted).Scan(&units).Error
+	SELECT DISTINCT p.unit_per_pack
+	FROM product_barcodes pb
+	JOIN products p ON p.id = pb.product_id
+	WHERE pb.barcode = ? AND pb.status = ? AND p.unit_per_pack > 0`,
+		barcode, constants.GeneralStatusCompleted).Scan(&units).Error
 	if err != nil {
 		s.log.Errorf("could not get unit_per_pack by barcode(%s): %v", barcode, err)
 		return nil, domain.InternalServerError
