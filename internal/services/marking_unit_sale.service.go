@@ -241,6 +241,11 @@ func (s *Services) validateSaleMarkingStock(ctx context.Context, tx *gorm.DB, sa
 	if err != nil {
 		return err
 	}
+	// NEW_EPOS: savdo to'xtatilmaydi — sotilgan/yetmagan markirovkani frontend EPOS'ga almashtirib
+	// yuboradi (epos_body). Qoplanmagan donalar ApplyMarkingUnitSale da faqat logga yoziladi.
+	if newEpos {
+		return nil
+	}
 
 	available := map[string]int{}
 	for _, item := range items {

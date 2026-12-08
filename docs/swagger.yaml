@@ -852,6 +852,63 @@ definitions:
       vatPercent:
         type: integer
     type: object
+  domain.EposReplacement:
+    properties:
+      cart_item_id:
+        type: string
+      created_at:
+        description: vaqt
+        type: string
+      log_id:
+        type: string
+      marking:
+        description: muammoli markirovka
+        type: string
+      original_amount:
+        description: muammoli tovar soni
+        type: number
+      original_barcode:
+        type: string
+      original_class_code:
+        type: string
+      original_price:
+        description: qiymat (summa)
+        type: number
+      product_id:
+        type: string
+      product_name:
+        description: muammoli tovar
+        type: string
+      reasons:
+        description: alishtirish sababi
+        items:
+          type: string
+        type: array
+      replacements:
+        description: 'o''rniga berilgan tovar(lar): name, amount, price, barcode,
+          class_code, package_code'
+        items:
+          type: object
+        type: array
+      sale_id:
+        type: string
+      sale_number:
+        description: chek raqami
+        type: string
+      sale_stage:
+        description: 9 — savdo yakunlangan, 5 — EPOS xato bergan
+        type: integer
+      seller_id:
+        type: string
+      seller_name:
+        description: sotuvchi
+        type: string
+      store_id:
+        type: string
+      store_name:
+        description: apteka
+        type: string
+    type: object
   domain.EposResponseRequest:
     properties:
       epos_body:
@@ -13755,6 +13812,80 @@ paths:
       security:
       - BearerAuth: []
       summary: Get all transaction stats
+      tags:
+      - Logs
+  /logs/epos-replacements:
+    get:
+      description: 'epos-result ga frontend yuborgan epos_body dan: apteka, sotuvchi,
+        chek raqami, muammoli tovar va markirovka, soni, o''rniga berilgan tovar(lar)
+        va soni, summa, sabab, vaqt. summary — filtrlangan natija bo''yicha jami (soni,
+        summa, cheklar, aptekalar, sabablar bo''yicha).'
+      parameters:
+      - description: Boshlanish sanasi (YYYY-MM-DD, Toshkent vaqti)
+        in: query
+        name: start_date
+        type: string
+      - description: Tugash sanasi (YYYY-MM-DD, shu kun ham kiradi)
+        in: query
+        name: end_date
+        type: string
+      - description: Apteka ID
+        in: query
+        name: store_id
+        type: string
+      - description: Sotuvchi (employee) ID
+        in: query
+        name: seller_id
+        type: string
+      - description: Alishtirish sababi, masalan EPOS_SOLD
+        in: query
+        name: reason
+        type: string
+      - description: Muammoli tovar nomi bo'yicha qidiruv
+        in: query
+        name: product
+        type: string
+      - description: Markirovka bo'yicha qidiruv
+        in: query
+        name: marking
+        type: string
+      - description: Chek (savdo) raqami
+        in: query
+        name: sale_number
+        type: string
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.EposReplacement'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: EPOS chekida almashtirilgan tovarlar hisoboti
       tags:
       - Logs
   /loyalty_card:

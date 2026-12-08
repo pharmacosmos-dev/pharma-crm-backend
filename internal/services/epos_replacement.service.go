@@ -1,0 +1,184 @@
+package services
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/pharma-crm-backend/domain"
+)
+
+// EPOS chekida almashtirilgan tovarlar hisoboti. Manba — onec_requests dagi epos_body loglari
+// (EposResult yozadi, /sale/final dagilari — avvalgi FinalizeSale loglari). epos_body.items[] ning
+// har bir elementi — bitta qator. Bir savdo uchun epos-result bir necha marta kelgan bo'lsa,
+// (sale_id, cart_item_id, marking) bo'yicha eng oxirgi log olinadi.
+//
+// onec_requests.created_at — NOW() (seans zonasi Asia/Tashkent), ya'ni Toshkent vaqti: sana filtri UTC ga
+// o'girilmaydi, javobdagi created_at esa aniq vaqt (+05:00) bo'lib qaytadi.
+
+const uuidPattern = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
+
+// eposReplacementRows: filtrlangan qatorlar uchun CTE ("rows") va uning argumentlari.
+func (s *Services) eposReplacementRows(params *domain.EposReplacementParams) (string, []any, error) {
+	args := []any{eposResultLogMethod, eposRequestLogMethod}
+	dateWhere := ""
+
+	if params.StartDate != "" {
+		start, err := time.Parse(time.DateOnly, params.StartDate)
+		if err != nil {
+			return "", nil, domain.InvalidTimeFormatError
+		}
+		end := start
+		if params.EndDate != "" {
+			if end, err = time.Parse(time.DateOnly, params.EndDate); err != nil {
+				return "", nil, domain.InvalidTimeFormatError
+			}
+		}
+		dateWhere = " AND o.created_at >= ? AND o.created_at < ?"
+		args = append(args, start.Format(time.DateOnly), end.AddDate(0, 0, 1).Format(time.DateOnly))
+	}
+
+	var where []string
+	if params.StoreId != "" {
+		where = append(where, "store_id = ?")
+		args = append(args, params.StoreId)
+	}
+	if params.SellerId != "" {
+		where = append(where, "seller_id = ?")
+		args = append(args, params.SellerId)
+	}
+	if params.Reason != "" {
+		// "?" operatori gorm parametri bilan to'qnashadi — jsonb_exists ishlatiladi
+		where = append(where, "jsonb_exists(COALESCE(it->'reasons', '[]'::jsonb), ?)")
+		args = append(args, params.Reason)
+	}
+	if params.Product != "" {
+		where = append(where, "it->'original'->>'name' ILIKE ?")
+		args = append(args, "%"+params.Product+"%")
+	}
+	if params.Marking != "" {
+		where = append(where, "it->>'marking' ILIKE ?")
+		args = append(args, "%"+params.Marking+"%")
+	}
+	if params.SaleNumber != "" {
+		where = append(where, "sale_number = ?")
+		args = append(args, params.SaleNumber)
+	}
+
+	filter := ""
+	if len(where) > 0 {
+		filter = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	query := `
+	WITH items AS (
+		SELECT DISTINCT ON (o.payload->>'sale_id', it->>'cart_item_id', it->>'marking')
+			o.id::text                            AS log_id,
+			o.created_at AT TIME ZONE 'Asia/Tashkent' AS created_at, -- Toshkent vaqti -> aniq vaqt (timestamptz)
+			COALESCE(o.payload->>'sale_id', '')     AS sale_id,
+			COALESCE(o.payload->>'sale_number', '') AS payload_sale_number,
+			COALESCE(o.payload->>'seller_id', '')   AS payload_seller_id,
+			it
+		FROM onec_requests o
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(o.payload->'items') = 'array' THEN o.payload->'items' ELSE '[]'::jsonb END
+		) it
+		WHERE o.method IN (?, ?)` + dateWhere + `
+		ORDER BY o.payload->>'sale_id', it->>'cart_item_id', it->>'marking', o.created_at DESC
+	),
+	joined AS (
+		SELECT
+			i.log_id,
+			i.created_at,
+			i.sale_id,
+			COALESCE(s.sale_number::text, NULLIF(i.payload_sale_number, ''), '')        AS sale_number,
+			s.stage                                                                     AS sale_stage,
+			s.store_id::text                                                            AS store_id,
+			st.name                                                                     AS store_name,
+			COALESCE(NULLIF(i.payload_seller_id, ''), s.employee_id::text, '')          AS seller_id,
+			i.it
+		FROM items i
+		LEFT JOIN sales s  ON s.id = CASE WHEN i.sale_id ~ '` + uuidPattern + `' THEN i.sale_id::uuid END
+		LEFT JOIN stores st ON st.id = s.store_id
+	),
+	enriched AS (
+		SELECT j.*, e.full_name AS seller_name
+		FROM joined j
+		LEFT JOIN employees e ON e.id = CASE WHEN j.seller_id ~ '` + uuidPattern + `' THEN j.seller_id::uuid END
+	),
+	filtered AS (
+		SELECT * FROM enriched ` + filter + `
+	)`
+
+	return query, args, nil
+}
+
+// GetEposReplacements: almashtirilgan tovarlar ro'yxati va filtrlangan natija bo'yicha umumiy ko'rsatkichlar.
+func (s *Services) GetEposReplacements(ctx context.Context, params *domain.EposReplacementParams) ([]domain.EposReplacement, *domain.EposReplacementSummary, error) {
+	cte, args, err := s.eposReplacementRows(params)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var summary domain.EposReplacementSummary
+	err = s.db.WithContext(ctx).Raw(cte+`
+	SELECT
+		COUNT(*)                   AS total_count,
+		COALESCE(SUM(CASE WHEN jsonb_typeof(it->'original'->'price') = 'number'
+			THEN (it->'original'->>'price')::float8 END), 0) AS total_price,
+		COUNT(DISTINCT sale_id)    AS sale_count,
+		COUNT(DISTINCT store_id)   AS store_count
+	FROM filtered`, args...).Scan(&summary).Error
+	if err != nil {
+		s.log.Errorf("could not get epos replacements summary: %v", err)
+		return nil, nil, domain.InternalServerError
+	}
+
+	summary.ByReason = []domain.EposReplacementReasonCount{}
+	err = s.db.WithContext(ctx).Raw(cte+`
+	SELECT r AS reason, COUNT(*) AS count
+	FROM filtered
+	CROSS JOIN LATERAL jsonb_array_elements_text(
+		CASE WHEN jsonb_typeof(it->'reasons') = 'array' THEN it->'reasons' ELSE '[]'::jsonb END
+	) r
+	GROUP BY r
+	ORDER BY count DESC, reason`, args...).Scan(&summary.ByReason).Error
+	if err != nil {
+		s.log.Errorf("could not get epos replacements by reason: %v", err)
+		return nil, nil, domain.InternalServerError
+	}
+
+	res := []domain.EposReplacement{}
+	err = s.db.WithContext(ctx).Raw(cte+`
+	SELECT
+		log_id,
+		created_at,
+		sale_id,
+		sale_number,
+		sale_stage,
+		store_id,
+		store_name,
+		seller_id,
+		seller_name,
+		COALESCE(it->>'cart_item_id', '')               AS cart_item_id,
+		COALESCE(it->>'product_id', '')                 AS product_id,
+		COALESCE(it->'original'->>'name', '')           AS product_name,
+		COALESCE(it->>'marking', '')                    AS marking,
+		CASE WHEN jsonb_typeof(it->'original'->'amount') = 'number'
+			THEN (it->'original'->>'amount')::float8 END AS original_amount,
+		CASE WHEN jsonb_typeof(it->'original'->'price') = 'number'
+			THEN (it->'original'->>'price')::float8 END  AS original_price,
+		COALESCE(it->'original'->>'barcode', '')        AS original_barcode,
+		COALESCE(it->'original'->>'class_code', '')     AS original_class_code,
+		COALESCE(it->'reasons', '[]'::jsonb)            AS reasons,
+		COALESCE(it->'replacements', '[]'::jsonb)       AS replacements
+	FROM filtered
+	ORDER BY created_at DESC
+	LIMIT ? OFFSET ?`, append(args, params.Limit, params.Offset)...).Scan(&res).Error
+	if err != nil {
+		s.log.Errorf("could not get epos replacements: %v", err)
+		return nil, nil, domain.InternalServerError
+	}
+
+	return res, &summary, nil
+}

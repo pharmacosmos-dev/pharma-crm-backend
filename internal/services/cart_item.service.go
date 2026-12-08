@@ -817,14 +817,23 @@ func (s *Services) UpdateCartItemMarkings(ctx context.Context, id string, req *d
 		storeId = sale.StoreId
 	}
 
-	// check if marking is already sold in a finished sale (NEW_EPOS: only blocked markings)
-	if err = s.checkMarkingNotSold(ctx, s.db, req.Marking, storeId); err != nil {
+	// NEW_EPOS do'konda markirovka xatolari (sotilgan, yetmaydi, boshqa aptekada ochilgan) skanerni
+	// to'xtatmaydi: markirovka qo'shiladi, holati javobda (marking_unit_sale, xtrace) qaytadi.
+	newEpos, err := s.isNewEposStore(ctx, s.db, storeId)
+	if err != nil {
 		return err
 	}
 
-	// check marking: sold in another store or blocked without enough units for this cart item
-	if err = s.checkMarkingCanCover(ctx, s.db, cartItem, req.Marking, storeId); err != nil {
-		return err
+	if !newEpos {
+		// check if marking is already sold in a finished sale
+		if err = s.checkMarkingNotSold(ctx, s.db, req.Marking, storeId); err != nil {
+			return err
+		}
+
+		// check marking: sold in another store, fully sold or not enough units for this cart item
+		if err = s.checkMarkingCanCover(ctx, s.db, cartItem, req.Marking, storeId); err != nil {
+			return err
+		}
 	}
 
 	// append new marking
