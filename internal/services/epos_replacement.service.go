@@ -13,8 +13,12 @@ import (
 // har bir elementi — bitta qator. Bir savdo uchun epos-result bir necha marta kelgan bo'lsa,
 // (sale_id, cart_item_id, marking) bo'yicha eng oxirgi log olinadi.
 //
-// onec_requests.created_at — NOW() (seans zonasi Asia/Tashkent), ya'ni Toshkent vaqti: sana filtri UTC ga
-// o'girilmaydi, javobdagi created_at esa aniq vaqt (+05:00) bo'lib qaytadi.
+// onec_requests.created_at — ilova seansidagi NOW(), prod'da UTC vaqti (zonasiz). Tekshirilgan:
+// chek 15:56:12 (Toshkent) — log created_at 10:56:12. Shuning uchun javobda UTC deb o'qiladi,
+// sana filtri esa Toshkent sanasi bo'yicha (UTC+5, yozgi vaqt yo'q) UTC ga o'girib qo'llanadi.
+
+// tashkentOffset: Asia/Tashkent — doimiy UTC+5
+const tashkentOffset = 5 * time.Hour
 
 const uuidPattern = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
 
@@ -34,8 +38,12 @@ func (s *Services) eposReplacementRows(params *domain.EposReplacementParams) (st
 				return "", nil, domain.InvalidTimeFormatError
 			}
 		}
+		// Toshkent sanasining 00:00 i — UTC da oldingi kun 19:00
 		dateWhere = " AND o.created_at >= ? AND o.created_at < ?"
-		args = append(args, start.Format(time.DateOnly), end.AddDate(0, 0, 1).Format(time.DateOnly))
+		args = append(args,
+			start.Add(-tashkentOffset).Format(time.DateTime),
+			end.AddDate(0, 0, 1).Add(-tashkentOffset).Format(time.DateTime),
+		)
 	}
 
 	var where []string
@@ -74,7 +82,7 @@ func (s *Services) eposReplacementRows(params *domain.EposReplacementParams) (st
 	WITH items AS (
 		SELECT DISTINCT ON (o.payload->>'sale_id', it->>'cart_item_id', it->>'marking')
 			o.id::text                            AS log_id,
-			o.created_at AT TIME ZONE 'Asia/Tashkent' AS created_at, -- Toshkent vaqti -> aniq vaqt (timestamptz)
+			o.created_at AT TIME ZONE 'UTC'         AS created_at, -- UTC vaqti -> aniq vaqt (timestamptz)
 			COALESCE(o.payload->>'sale_id', '')     AS sale_id,
 			COALESCE(o.payload->>'sale_number', '') AS payload_sale_number,
 			COALESCE(o.payload->>'seller_id', '')   AS payload_seller_id,
