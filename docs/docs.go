@@ -40469,6 +40469,10 @@ const docTemplate = `{
         "domain.EposResponseRequest": {
             "type": "object",
             "properties": {
+                "epos_body": {
+                    "description": "EposBody — frontend EPOS kassaga yuborgan so'rov, o'zgartirilmasdan onec_requests ga log sifatida yoziladi.\ngorm:\"-\" — epos_responses jadvaliga yozilmaydi.",
+                    "type": "object"
+                },
                 "error": {
                     "type": "boolean"
                 },
@@ -40542,10 +40546,6 @@ const docTemplate = `{
                 },
                 "customer_id": {
                     "type": "string"
-                },
-                "epos_body": {
-                    "description": "EposBody — frontend EPOS kassaga yuboradigan so'rov, o'zgartirilmasdan onec_requests ga log sifatida yoziladi",
-                    "type": "object"
                 },
                 "epos_data": {
                     "type": "array",

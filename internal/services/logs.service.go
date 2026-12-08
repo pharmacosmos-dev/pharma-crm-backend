@@ -133,10 +133,11 @@ func (s *Services) GetPackagingLogs(ctx context.Context, params *domain.LogParam
 	)
 }
 
-// GetEposBodyLogs — /sale/final ga frontend yuborgan epos_body (FinalizeSale da saveOnecLog yozadi)
+// GetEposBodyLogs — frontend yuborgan epos_body: EposResult da saveOnecLog yozadi,
+// /sale/final dagilari — avval FinalizeSale yozgan eski loglar
 func (s *Services) GetEposBodyLogs(ctx context.Context, params *domain.LogParams) ([]domain.Log, int64, error) {
 	return s.getOnecRequestLogs(ctx, params, "epos_body",
-		"method = ?", eposRequestLogMethod,
+		"method IN (?, ?)", eposResultLogMethod, eposRequestLogMethod,
 	)
 }
 

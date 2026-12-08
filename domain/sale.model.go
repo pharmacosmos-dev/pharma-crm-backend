@@ -239,8 +239,6 @@ type FinalSale struct {
 	PaymentTypes       []FinalPaymentType `json:"payment_types"`
 	MarkingData        []MarkingData      `json:"marking_data"`
 	EposData           [][]EposItem       `json:"epos_data"`
-	// EposBody — frontend EPOS kassaga yuboradigan so'rov, o'zgartirilmasdan onec_requests ga log sifatida yoziladi
-	EposBody json.RawMessage `json:"epos_body" swaggertype:"object"`
 }
 
 type MarkingData struct {
@@ -347,6 +345,9 @@ type EposResponseRequest struct {
 	Status       int    `gorm:"status" json:"status"`
 	Response     []byte `gorm:"response" json:"-"`
 	ResponseData any    `gorm:"-" json:"response_data"`
+	// EposBody — frontend EPOS kassaga yuborgan so'rov, o'zgartirilmasdan onec_requests ga log sifatida yoziladi.
+	// gorm:"-" — epos_responses jadvaliga yozilmaydi.
+	EposBody json.RawMessage `gorm:"-" json:"epos_body" swaggertype:"object"`
 }
 
 type EposResponseData struct {

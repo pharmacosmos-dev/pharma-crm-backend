@@ -442,20 +442,15 @@ func (s *Services) SaveEposResponse(ctx context.Context, req *domain.EposRespons
 }
 
 // region Update
-// eposRequestLogMethod — onec_requests dagi /sale/final epos_body loglarining method qiymati
-const eposRequestLogMethod = "POST /v1/sale/final"
+// onec_requests dagi epos_body loglarining method qiymati: hozir /sale/epos-result yozadi,
+// /sale/final — 2026-12-07..08 da yozilgan eski loglar uchun
+const (
+	eposResultLogMethod  = "POST /v1/sale/epos-result"
+	eposRequestLogMethod = "POST /v1/sale/final"
+)
 
 // finalize sale
 func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*domain.MarkingItemsResponse, error) {
-	// EPOS so'rovini logga yozish — sotuv natijasidan qat'i nazar saqlanadi
-	// epos_body yuborilmagan, null yoki bo'sh ({} / []) bo'lsa log yozilmaydi
-	var eposBody bytes.Buffer
-	if err := json.Compact(&eposBody, req.EposBody); err == nil {
-		if compact := eposBody.String(); compact != "" && compact != "null" && compact != "{}" && compact != "[]" {
-			go s.saveOnecLog(eposRequestLogMethod, compact) // fonda — sotuv log yozilishini kutmaydi
-		}
-	}
-
 	// start transaction
 	tx := s.db.Begin()
 	defer func() {
@@ -871,6 +866,15 @@ func (s *Services) FinalizeReturnSale(ctx context.Context, tx *gorm.DB, req *dom
 
 // epos result
 func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseRequest, user *domain.EmployeeClaims) (*domain.Sale, error) {
+	// EPOS so'rovini (epos_body) logga yozish — savdo natijasidan qat'i nazar saqlanadi.
+	// epos_body yuborilmagan, null yoki bo'sh ({} / []) bo'lsa log yozilmaydi.
+	var eposBody bytes.Buffer
+	if err := json.Compact(&eposBody, req.EposBody); err == nil {
+		if compact := eposBody.String(); compact != "" && compact != "null" && compact != "{}" && compact != "[]" {
+			go s.saveOnecLog(eposResultLogMethod, compact) // fonda — savdo log yozilishini kutmaydi
+		}
+	}
+
 	// Normalize response_data and update req.Error/Status if needed
 	responseDataStr, err := s.normalizeEposResponse(req)
 	if err != nil {

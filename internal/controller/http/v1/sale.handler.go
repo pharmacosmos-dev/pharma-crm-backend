@@ -1124,6 +1124,16 @@ func (h *SaleHandler) EposResult(c *gin.Context) {
 	}
 	if body.ResponseData == nil {
 		body.ResponseData = json.RawMessage(rawData)
+		// epos_body faqat onec_requests logiga yoziladi — epos_responses.response ga tushmasin
+		if len(body.EposBody) > 0 {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(rawData, &fields); err == nil {
+				delete(fields, "epos_body")
+				if stripped, err := json.Marshal(fields); err == nil {
+					body.ResponseData = json.RawMessage(stripped)
+				}
+			}
+		}
 	}
 
 	if body.SaleId == "" {
