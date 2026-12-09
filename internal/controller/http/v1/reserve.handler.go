@@ -26,6 +26,7 @@ func (h *ReserveHandler) ReserveRoutes(r *gin.RouterGroup) {
 		reserve.GET("/list", h.List)
 		reserve.GET("/:id", h.Get)
 		reserve.PATCH("/:id/status", h.UpdateStatus)
+		reserve.PATCH("/:id/checked", h.MarkChecked)
 		reserve.DELETE("/:id", h.Delete)
 	}
 	reserveDetail := r.Group("/reserve-detail")
@@ -95,7 +96,7 @@ func (h *ReserveHandler) Create(c *gin.Context) {
 // @Produce      json
 // @Param        store_id    query  string  false  "Do'kon (admin uchun; boshqalarda token'dagi do'kon)"
 // @Param        store_ids   query  []string false "Do'konlar (store_ids biriktirilgan xodim uchun ruxsat berilganlari)"
-// @Param        status      query  string  false  "new | checking | done"
+// @Param        status      query  string  false  "new | checking | checked | done"
 // @Param        search      query  string  false  "dok_number yoki izoh bo'yicha"
 // @Param        start_date  query  string  false  "YYYY-MM-DD (Toshkent kuni)"
 // @Param        end_date    query  string  false  "YYYY-MM-DD (Toshkent kuni)"
@@ -240,6 +241,42 @@ func (h *ReserveHandler) UpdateStatus(c *gin.Context) {
 	handleResponse(c, OK, res)
 }
 
+// MarkChecked godoc
+// @Summary      Mark reserve document as checked
+// @Description  Menejer hujjatni tekshirib bo'ldi: new/checking -> checked.
+// @Description  Shundan keyin kassir/zaveduyushiy quick-add qilganda bu hujjatga qo'shilmaydi —
+// @Description  yangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.
+// @Description  done hujjat uchun 409, allaqachon checked bo'lsa ham 409.
+// @Tags         reserves
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        id  path  string  true  "Reserve ID"
+// @Success      200  {object}  v1.Response{data=domain.Reserve}
+// @Failure      401  {object}  v1.Response
+// @Failure      404  {object}  v1.Response
+// @Failure      409  {object}  v1.Response
+// @Failure      500  {object}  v1.Response
+// @Router       /reserve/{id}/checked [patch]
+func (h *ReserveHandler) MarkChecked(c *gin.Context) {
+	user := h.service.GetSignedUser(c)
+	if user.UserId == "" {
+		handleServiceResponse(c, nil, domain.UnauthorizedError)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
+	defer cancel()
+
+	res, err := h.service.MarkReserveChecked(ctx, c.Param("id"), user.UserId)
+	if err != nil {
+		handleServiceResponse(c, nil, err)
+		return
+	}
+
+	handleResponse(c, OK, res)
+}
+
 // Delete godoc
 // @Summary      Delete reserve document
 // @Description  Faqat 'new' holatidagi hujjat o'chiriladi, qatorlari ham birga ketadi.
@@ -315,8 +352,8 @@ func (h *ReserveHandler) CreateDetail(c *gin.Context) {
 
 // QuickAddDetail godoc
 // @Summary      Quick add product to the store's open reserve document
-// @Description  Bitta so'rov bilan qo'shish: do'konning ochiq hujjati (status != done) o'zi
-// @Description  topiladi, bo'lmasa yangisi ochiladi. Mahsulot hujjatda allaqachon bo'lsa
+// @Description  Bitta so'rov bilan qo'shish: do'konning ochiq hujjati (status = new) o'zi
+// @Description  topiladi; menejer uni checked qilgan bo'lsa yangi 'new' hujjat ochiladi. Mahsulot hujjatda allaqachon bo'lsa
 // @Description  miqdor USTIGA QO'SHILADI (almashtirilmaydi — buning uchun PUT /reserve-detail/{id}).
 // @Description  store_id bo'sh bo'lsa token'dagi do'kon ishlatiladi. Javobdagi reserve_id —
 // @Description  qaysi hujjatga tushgani.

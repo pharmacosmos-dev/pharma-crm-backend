@@ -206,6 +206,7 @@ const (
 	GeneralStatusConfirmed  = "confirmed"
 	GeneralStatusSent       = "sent"
 	GeneralStatusChecking   = "checking"
+	GeneralStatusChecked    = "checked"
 	GeneralStatusDrafted    = "drafted"
 	GeneralStatusWriteOff   = "writeoff"
 	GeneralStatusSentOnec         = "sent-to-1c"

@@ -15,7 +15,9 @@ import (
 )
 
 // Rezerv hujjatlari: reserves (hujjat) + reserve_details (qatorlar), imports/import_details kabi.
-// Status oqimi: new -> checking -> done. done bo'lgan hujjat va uning qatorlari o'zgarmaydi.
+// Status oqimi: new -> (checking) -> checked -> done. Kassir/zaveduyushiy faqat 'new' hujjatga
+// qo'shadi, menejer 'checked' qiladi, 1C 'checked' hujjatni olib 'done' qiladi.
+// done bo'lgan hujjat va uning qatorlari o'zgarmaydi.
 
 // reserveSelectSQL — hujjat qatorini do'kon va xodim nomlari bilan o'qish uchun.
 const reserveSelectSQL = `
@@ -359,6 +361,43 @@ func (s *Services) UpdateReserveStatus(
 	return s.GetReserveById(ctx, id)
 }
 
+// MarkReserveChecked — menejer hujjatni tekshirib bo'lganini belgilaydi: new/checking -> checked.
+// Shundan keyin quick-add bu hujjatga qo'shmaydi (yangi 'new' hujjat ochadi), 1C esa uni
+// TakeStoreReserveForOnec orqali olib 'done' qiladi.
+func (s *Services) MarkReserveChecked(ctx context.Context, id, userId string) (*domain.Reserve, error) {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, err := s.lockReserveStatus(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		switch current {
+		case constants.GeneralStatusDone:
+			return domain.AlreadyCompletedError
+		case constants.GeneralStatusChecked:
+			return domain.NewError(http.StatusConflict, "reserve.already_checked")
+		}
+
+		query := `
+			UPDATE reserves SET
+				status     = ?,
+				updated_by = COALESCE(NULLIF(?, '')::uuid, updated_by),
+				updated_at = NOW()
+			WHERE id = ?`
+
+		if err := tx.WithContext(ctx).Exec(query, constants.GeneralStatusChecked, userId, id).Error; err != nil {
+			s.log.Errorf("reserve: could not mark %s as checked: %v", id, err)
+			return domain.InternalServerError
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return s.GetReserveById(ctx, id)
+}
+
 // UpsertReserveDetail — hujjatga mahsulot qo'shadi yoki miqdorini yangilaydi.
 func (s *Services) UpsertReserveDetail(
 	ctx context.Context, req *domain.ReserveDetailRequest, userId string,
@@ -438,8 +477,8 @@ func (s *Services) UpdateReserveDetail(
 }
 
 // QuickAddReserveDetail — bitta so'rov bilan qo'shish: frontend faqat do'kon, mahsulot va
-// miqdorni yuboradi. Do'konning ochiq hujjati (status != done) topiladi, bo'lmasa yangisi
-// ochiladi; mahsulot allaqachon bo'lsa miqdor USTIGA QO'SHILADI (almashtirilmaydi).
+// miqdorni yuboradi. Do'konning ochiq hujjati (status = new) topiladi, bo'lmasa yangisi
+// 'new' bilan ochiladi; mahsulot allaqachon bo'lsa miqdor USTIGA QO'SHILADI (almashtirilmaydi).
 //
 // Butun amal bitta tranzaksiyada va do'kon bo'yicha advisory lock ostida: ikkita parallel
 // so'rov bitta do'konga ikkita hujjat ochib yuborishi mumkin emas.
@@ -461,14 +500,17 @@ func (s *Services) QuickAddReserveDetail(
 			return domain.InternalServerError
 		}
 
-		// Ochiq hujjat: eng oxirgi yaratilgani, done bo'lmagani.
+		// Ochiq hujjat: eng oxirgi yaratilgan 'new' hujjat. Menejer uni 'checked' qilgan
+		// bo'lsa (yoki boshqa holatda bo'lsa) unga qo'shilmaydi — pastda yangisi ochiladi.
+		// Menejer shu payt statusni o'zgartirayotgan bo'lsa FOR UPDATE kutadi va qatorni
+		// qayta tekshiradi: 'new' bo'lmay qolgan hujjat tanlanmaydi.
 		err := tx.WithContext(ctx).Raw(`
 			SELECT id FROM reserves
-			WHERE store_id = ? AND status <> ?
+			WHERE store_id = ? AND status = ?
 			ORDER BY created_at DESC
 			LIMIT 1
 			FOR UPDATE
-		`, req.StoreId, constants.GeneralStatusDone).Row().Scan(&reserveId)
+		`, req.StoreId, constants.GeneralStatusNew).Row().Scan(&reserveId)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			s.log.Errorf("reserve: could not find open document of store %s: %v", req.StoreId, err)
 			return domain.InternalServerError
@@ -549,20 +591,23 @@ func (s *Services) TakeStoreReserveForOnec(ctx context.Context, storeCode int) (
 			return domain.InternalServerError
 		}
 
+		// 1C faqat menejer tekshirgan ('checked') hujjatni oladi. Bir nechta yig'ilib qolsa
+		// eng eskisidan boshlab beriladi — har chaqiruvda bittadan, hech biri tushib qolmaydi.
+		// SKIP LOCKED: parallel ikki chaqiruv bitta hujjatni ikki marta olmaydi.
 		var reserveId string
 		err := tx.Raw(`
 			SELECT id FROM reserves
 			WHERE store_id = ? AND status = ?
-			ORDER BY created_at DESC
+			ORDER BY created_at ASC
 			LIMIT 1
-			FOR UPDATE
-		`, storeId, constants.GeneralStatusNew).Row().Scan(&reserveId)
+			FOR UPDATE SKIP LOCKED
+		`, storeId, constants.GeneralStatusChecked).Row().Scan(&reserveId)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
-				// Do'konda 1C uchun tayyor hujjat yo'q.
+				// Do'konda 1C uchun tayyor (checked) hujjat yo'q.
 				return domain.NotFoundError
 			}
-			s.log.Errorf("reserve: could not find new document of store %d: %v", storeCode, err)
+			s.log.Errorf("reserve: could not find checked document of store %d: %v", storeCode, err)
 			return domain.InternalServerError
 		}
 
@@ -767,7 +812,7 @@ func (s *Services) checkQuickAddStockLimit(
 
 // region Helpers
 
-// getOpenReserveId — do'konning ochiq hujjati: eng oxirgi yaratilgani, status != done.
+// getOpenReserveId — do'konning ochiq hujjati: eng oxirgi yaratilgan 'new' hujjat.
 // Ochiq hujjat bo'lmasa bo'sh satr qaytadi. QuickAddReserveDetail shu qoidani FOR UPDATE
 // bilan takrorlaydi — ikkalasi bir xil hujjatni ko'rsatishi shart.
 func (s *Services) getOpenReserveId(ctx context.Context, storeId string) (string, error) {
@@ -778,10 +823,10 @@ func (s *Services) getOpenReserveId(ctx context.Context, storeId string) (string
 	var reserveId string
 	err := s.db.WithContext(ctx).Raw(`
 		SELECT id FROM reserves
-		WHERE store_id = ? AND status <> ?
+		WHERE store_id = ? AND status = ?
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, storeId, constants.GeneralStatusDone).Row().Scan(&reserveId)
+	`, storeId, constants.GeneralStatusNew).Row().Scan(&reserveId)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
@@ -837,7 +882,7 @@ func (s *Services) getReserveDetailByProduct(ctx context.Context, reserveId, pro
 
 func isValidReserveStatus(status string) bool {
 	switch status {
-	case constants.GeneralStatusNew, constants.GeneralStatusChecking, constants.GeneralStatusDone:
+	case constants.GeneralStatusNew, constants.GeneralStatusChecking, constants.GeneralStatusChecked, constants.GeneralStatusDone:
 		return true
 	}
 

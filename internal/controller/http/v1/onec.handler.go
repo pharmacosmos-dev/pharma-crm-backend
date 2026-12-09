@@ -937,11 +937,10 @@ func (h *ProductOnecHandler) ImportReservedProducts(c *gin.Context) {
 
 // GetAndCompleteReserve godoc
 // @Summary Get and complete store reserve document (1C)
-// @Description store_code bo'yicha do'konning eng oxirgi 'new' holatidagi rezerv hujjatini
+// @Description store_code bo'yicha do'konning menejer tekshirgan ('checked') eng eski rezerv hujjatini
 // @Description qatorlari (details) bilan qaytaradi va o'sha zahoti 'done' deb belgilaydi.
 // @Description Hujjat bir marta beriladi: keyingi so'rovda u qaytmaydi.
-// @Description done bo'lgach do'konda ochiq hujjat qolmaydi — ro'yxatdagi kiritilgan miqdorlar
-// @Description 0 dan boshlanadi va keyingi qo'shish yangi hujjat ochadi.
+// @Description Bir nechta checked hujjat bo'lsa har so'rovda bittadan, eskisidan boshlab beriladi.
 // @Description Tayyor hujjat bo'lmasa 404 qaytadi (xato emas, "hozircha yuboradigan narsa yo'q").
 // @Tags 	1C Api
 // @Security     BearerAuth
