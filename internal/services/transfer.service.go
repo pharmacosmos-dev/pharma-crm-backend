@@ -171,7 +171,7 @@ func (s *Services) GetTransferById(ctx context.Context, transferId string) (*dom
 			"ts.address AS to_store_address",
 			"ts.phone AS to_store_phone",
 			"e.full_name AS created_by_name",
-			"e2.full_name AS updated_by_by_name",
+			"e2.full_name AS updated_by_name",
 			"e3.full_name AS accepted_by_name",
 		).
 		Table("transfers t").
@@ -179,7 +179,7 @@ func (s *Services) GetTransferById(ctx context.Context, transferId string) (*dom
 		Joins("LEFT JOIN stores fs ON t.from_store_id = fs.id").
 		Joins("LEFT JOIN stores ts ON t.to_store_id = ts.id").
 		Joins("LEFT JOIN employees e ON t.created_by = e.id").
-		Joins("LEFT JOIN employees e2 ON t.accepted_by = e2.id").
+		Joins("LEFT JOIN employees e2 ON t.updated_by = e2.id").
 		Joins("LEFT JOIN employees e3 ON t.accepted_by = e3.id").
 		Where("t.id = ?", transferId).
 		Group("t.id, fs.id, ts.id, e.id, e2.id, e3.id").

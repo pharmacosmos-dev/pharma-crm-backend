@@ -1110,14 +1110,36 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 	}
 	pdf.CellFormat(totalWidth, 7, "Итого: "+formatWithSpaceSeparator(total), "1", 1, "R", false, 0, "")
 
+	// Hujjat bilan ishlagan xodimlar: yaratgan, oxirgi o'zgartirgan va qabul qilgan.
+	pdf.Ln(6)
+	pdf.SetFont("DejaVu", "", 10)
+	for _, e := range []struct {
+		label string
+		name  string
+	}{
+		{"Создал", transferEmployeeName(transfer.CreatedBy)},
+		{"Изменил", transferEmployeeName(transfer.UpdatedBy)},
+		{"Принял", transferEmployeeName(transfer.AcceptedBy)},
+	} {
+		pdf.CellFormat(0, 6, e.label+": "+e.name, "", 1, "L", false, 0, "")
+	}
+
 	pdf.SetFont("DejaVu", "B", 10)
-	pdf.Ln(10)
+	pdf.Ln(6)
 	pdf.CellFormat(100, 7, "Руководитель предприятия: _______________", "", 0, "L", false, 0, "")
 	pdf.CellFormat(100, 7, "Получил: _______________", "", 1, "L", false, 0, "")
 	pdf.CellFormat(100, 7, "Гл. бухгалтер: _______________", "", 0, "L", false, 0, "")
 	pdf.CellFormat(100, 7, "Товар отпустил: _______________", "", 1, "L", false, 0, "")
 
 	savePdfToUploads(c, pdf, *h.log, "Nakladnoy_"+transfer.PublicId)
+}
+
+// transferEmployeeName — nakladnoyda xodimning ism-familiyasi; xodim yo'q bo'lsa "—".
+func transferEmployeeName(e domain.NullStruct[domain.TransferEmployee]) string {
+	if name := strings.TrimSpace(e.Value.FullName); e.Valid && name != "" {
+		return name
+	}
+	return "—"
 }
 
 // GetTransferLogs godoc
