@@ -25061,7 +25061,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "store_code bo'yicha do'konning eng oxirgi 'new' holatidagi rezerv hujjatini\nqatorlari (details) bilan qaytaradi va o'sha zahoti 'done' deb belgilaydi.\nHujjat bir marta beriladi: keyingi so'rovda u qaytmaydi.\ndone bo'lgach do'konda ochiq hujjat qolmaydi — ro'yxatdagi kiritilgan miqdorlar\n0 dan boshlanadi va keyingi qo'shish yangi hujjat ochadi.\nTayyor hujjat bo'lmasa 404 qaytadi (xato emas, \"hozircha yuboradigan narsa yo'q\").",
+                "description": "store_code bo'yicha do'konning menejer tekshirgan ('checked') eng eski rezerv hujjatini\nqatorlari (details) bilan qaytaradi va o'sha zahoti 'done' deb belgilaydi.\nHujjat bir marta beriladi: keyingi so'rovda u qaytmaydi.\nBir nechta checked hujjat bo'lsa har so'rovda bittadan, eskisidan boshlab beriladi.\nTayyor hujjat bo'lmasa 404 qaytadi (xato emas, \"hozircha yuboradigan narsa yo'q\").",
                 "consumes": [
                     "application/json"
                 ],
@@ -29610,7 +29610,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Bitta so'rov bilan qo'shish: do'konning ochiq hujjati (status != done) o'zi\ntopiladi, bo'lmasa yangisi ochiladi. Mahsulot hujjatda allaqachon bo'lsa\nmiqdor USTIGA QO'SHILADI (almashtirilmaydi — buning uchun PUT /reserve-detail/{id}).\nstore_id bo'sh bo'lsa token'dagi do'kon ishlatiladi. Javobdagi reserve_id —\nqaysi hujjatga tushgani.\nCheklovlar: qoldiq 5 pachkadan ko'p bo'lsa rad etiladi; qoldiq bor, lekin\noxirgi 1 oyda sotilmagan bo'lsa ham rad etiladi; narx bo'yicha hujjatdagi jami\nmiqdor — 100 000 gacha 10 ta, 100 000–200 000 oralig'ida 5 ta, 200 000 va\nundan yuqorida 2 ta. Narx chegarasi qoldiq va unit_per_pack dan qat'i nazar ishlaydi.",
+                "description": "Bitta so'rov bilan qo'shish: do'konning ochiq hujjati (status = new) o'zi\ntopiladi; menejer uni checked qilgan bo'lsa yangi 'new' hujjat ochiladi. Mahsulot hujjatda allaqachon bo'lsa\nmiqdor USTIGA QO'SHILADI (almashtirilmaydi — buning uchun PUT /reserve-detail/{id}).\nstore_id bo'sh bo'lsa token'dagi do'kon ishlatiladi. Javobdagi reserve_id —\nqaysi hujjatga tushgani.\nCheklovlar: qoldiq 5 pachkadan ko'p bo'lsa rad etiladi; qoldiq bor, lekin\noxirgi 1 oyda sotilmagan bo'lsa ham rad etiladi; narx bo'yicha hujjatdagi jami\nmiqdor — 100 000 gacha 10 ta, 100 000–200 000 oralig'ida 5 ta, 200 000 va\nundan yuqorida 2 ta. Narx chegarasi qoldiq va unit_per_pack dan qat'i nazar ishlaydi.",
                 "consumes": [
                     "application/json"
                 ],
@@ -29850,7 +29850,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "new | checking | done",
+                        "description": "new | checking | checked | done",
                         "name": "status",
                         "in": "query"
                     },
@@ -30025,6 +30025,79 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/reserve/{id}/checked": {
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Menejer hujjatni tekshirib bo'ldi: new/checking -\u003e checked.\nShundan keyin kassir/zaveduyushiy quick-add qilganda bu hujjatga qo'shilmaydi —\nyangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.\ndone hujjat uchun 409, allaqachon checked bo'lsa ham 409.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reserves"
+                ],
+                "summary": "Mark reserve document as checked",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Reserve ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/v1.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.Reserve"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "401": {
