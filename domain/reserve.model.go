@@ -51,6 +51,22 @@ func (ReserveDetail) TableName() string {
 	return "reserve_details"
 }
 
+// ReserveDetailListItem — detail ro'yxatidagi qator: hujjat qatori + reserved-products
+// ro'yxatidagi ko'rsatkichlar (o'sha product_id uchun). has_history va sold_* hujjat do'koni
+// bo'yicha: sold_* — oxirgi 15 va undan oldingi 15 kunlik savdo, so'rov paytida hisoblanadi.
+type ReserveDetailListItem struct {
+	ReserveDetail
+	HasHistory          bool     `json:"has_history" gorm:"column:has_history"`
+	SoldQuantity15d     int64    `json:"sold_quantity_15d" gorm:"column:sold_quantity_15d"`
+	SoldQuantityPrev15d int64    `json:"sold_quantity_prev_15d" gorm:"column:sold_quantity_prev_15d"`
+	SoldPacks15d        float64  `json:"sold_packs_15d" gorm:"column:sold_packs_15d"`
+	SoldPacksPrev15d    float64  `json:"sold_packs_prev_15d" gorm:"column:sold_packs_prev_15d"`
+	RetailPriceVat      float64  `json:"retail_price_vat" gorm:"column:retail_price_vat"`
+	SoldAmount15d       float64  `json:"sold_amount_15d" gorm:"column:sold_amount_15d"`
+	SoldChangePercent   *float64 `json:"sold_change_percent" gorm:"column:sold_change_percent"`
+	IsActive            bool     `json:"is_active" gorm:"column:is_active"`
+}
+
 // ReserveRequest — hujjat yaratish. store_id bo'sh bo'lsa token'dagi do'kon olinadi,
 // dok_number bo'sh bo'lsa baza avtomatik beradi (RZ-1000, RZ-1001, ...).
 type ReserveRequest struct {

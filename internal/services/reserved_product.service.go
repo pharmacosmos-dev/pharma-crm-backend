@@ -155,6 +155,48 @@ const (
 	reservedProductSalesStatsTimeout = 5 * time.Minute
 )
 
+// storeSoldCTE — bitta do'konning oxirgi 2×15 kunlik savdosi mahsulot bo'yicha:
+// last_window — oxirgi 15 kun, prev_window — undan oldingi 15 kun (dona hisobida).
+// So'rov paytida hisoblanadi, ya'ni har doim bugungi kungacha. Qoida
+// RefreshReservedProductSalesStats bilan bir xil (yakunlangan oddiy sotuv), faqat
+// s.store_id bo'yicha filtrlangan: do'konning 30 kunlik savdolari
+// idx_sales_on_store_id_stage, qatorlari idx_cart_items_sale_id orqali olinadi.
+// storeExpr — do'kon id'si uchun SQL ifoda ("?::uuid" yoki subquery); uning
+// argumentlari storeArgs da, keyin stage va sale_type keladi.
+// sales.completed_at UTC wall-clock da yoziladi, shuning uchun now() AT TIME ZONE 'UTC'.
+func storeSoldCTE(storeExpr string, storeArgs ...any) (string, []any) {
+	days := strconv.Itoa(reservedProductSalesWindowDays)
+	query := `ss AS (
+		SELECT
+			COALESCE(ci.product_id, sp.product_id) AS product_id,
+			COALESCE(SUM(ci.unit_quantity) FILTER (
+				WHERE s.completed_at >= (now() AT TIME ZONE 'UTC') - make_interval(days => ` + days + `)
+			), 0)::bigint AS last_window,
+			COALESCE(SUM(ci.unit_quantity) FILTER (
+				WHERE s.completed_at < (now() AT TIME ZONE 'UTC') - make_interval(days => ` + days + `)
+			), 0)::bigint AS prev_window
+		FROM sales s
+		JOIN cart_items ci ON ci.sale_id = s.id
+		-- cart_items.product_id eski yozuvlarda bo'sh bo'lishi mumkin, store_product orqali topiladi
+		LEFT JOIN store_products sp ON sp.id = ci.store_product_id
+		WHERE s.store_id = ` + storeExpr + `
+			AND s.stage = ?
+			AND s.sale_type = ?
+			AND s.completed_at >= (now() AT TIME ZONE 'UTC') - make_interval(days => ` + days + ` * 2)
+		GROUP BY 1
+	)`
+
+	args := append(append([]any{}, storeArgs...), constants.SaleStageFinished, constants.SaleTypeSale)
+	return query, args
+}
+
+// storeSoldChangePercentSQL — oxirgi 15 kunning oldingi 15 kunga nisbatan o'zgarishi (%).
+// Oldingi davrda savdo bo'lmasa NULL (0 emas) — RefreshReservedProductSalesStats dagi kabi.
+const storeSoldChangePercentSQL = `CASE
+				WHEN COALESCE(ss.prev_window, 0) > 0
+				THEN ROUND(((COALESCE(ss.last_window, 0) - ss.prev_window)::numeric / ss.prev_window) * 100, 2)
+			END`
+
 func (s *Services) RefreshReservedProductSalesStats(ctx context.Context) error {
 	query := `
 	WITH sold AS (
@@ -276,9 +318,9 @@ func (s *Services) GetReservedProducts(
 		return nil, 0, err
 	}
 
-	// Savdo dinamikasi (sold_*) store_id ga bog'liq emas: u barcha aptekalar bo'yicha
-	// ko'rsatkich va 1C importida hisoblanib reserved_products ustunlariga yozilgan —
-	// ro'yxat so'rovi uni shu ustunlardan o'qigan, ustidan yozilmaydi.
+	// Savdo dinamikasi (sold_*) ro'yxat so'rovining o'zida hisoblangan: store_id bo'lsa
+	// o'sha do'kon bo'yicha (storeSoldCTE), bo'lmasa barcha aptekalar bo'yicha
+	// reserved_products ustunlaridan — bu yerda ustidan yozilmaydi.
 	for i := range products {
 		code := strings.TrimSpace(products[i].MaterialCode)
 
@@ -319,9 +361,22 @@ func reservedProductListSQL(params *domain.ReservedProductQueryParams, openReser
 		args = append(args, condArgs...)
 	}
 
-	// sold_* — importda hisoblangan, barcha do'konlar bo'yicha umumiy raqamlar.
-	// store_id berilsa ular keyin o'sha do'kon raqamlari bilan almashtiriladi.
-	query := `
+	// sold_* — store_id berilsa o'sha do'konning savdosi (so'rov paytida, storeSoldCTE),
+	// berilmasa importda hisoblangan, barcha do'konlar bo'yicha umumiy raqamlar.
+	// top_selling saralashi ham shu raqamlar bo'yicha ketadi.
+	soldLast, soldPrev, soldChange := "rp.sold_quantity_15d", "rp.sold_quantity_prev_15d", "rp.sold_change_percent"
+	withSQL, storeJoin := "", ""
+	if storeID != "" {
+		cte, cteArgs := storeSoldCTE("?::uuid", storeID)
+		withSQL = "WITH " + cte
+		storeJoin = `
+		LEFT JOIN ss ON ss.product_id = lp.id`
+		// WITH so'rov boshida turadi — uning argumentlari ham birinchi.
+		args = append(cteArgs, args...)
+		soldLast, soldPrev, soldChange = "COALESCE(ss.last_window, 0)", "COALESCE(ss.prev_window, 0)", storeSoldChangePercentSQL
+	}
+
+	query := withSQL + `
 		SELECT
 			rp.id::text                 AS id,
 			rp.sort_index               AS sort_index,
@@ -329,22 +384,22 @@ func reservedProductListSQL(params *domain.ReservedProductQueryParams, openReser
 			rp.material_code            AS material_code,
 			rp.is_active                AS is_active,
 			'1c'                        AS source,
-			rp.sold_quantity_15d        AS sold_quantity_15d,
-			rp.sold_quantity_prev_15d   AS sold_quantity_prev_15d,
+			` + soldLast + `             AS sold_quantity_15d,
+			` + soldPrev + `             AS sold_quantity_prev_15d,
 			-- Pachka hisobi: buyurtma pachkada beriladi. unit_per_pack topilmasa (yoki 0
 			-- bo'lsa) 1 deb olinadi, ya'ni bo'linmaydigan dorida dona = pachka.
-			ROUND(rp.sold_quantity_15d::numeric
+			ROUND(` + soldLast + `::numeric
 				/ COALESCE(NULLIF(lp.unit_per_pack, 0), 1), 2) AS sold_packs_15d,
-			ROUND(rp.sold_quantity_prev_15d::numeric
+			ROUND(` + soldPrev + `::numeric
 				/ COALESCE(NULLIF(lp.unit_per_pack, 0), 1), 2) AS sold_packs_prev_15d,
 			COALESCE(lprice.retail_price_vat, 0) AS retail_price_vat,
 			-- Summa = sotilgan pachka × oxirgi importdagi pachka narxi. top_selling shu
 			-- bo'yicha saralanadi: importda ham summa shunday hisoblanadi
 			-- (received_count × retail_price_vat), ya'ni narx pachkaga tegishli.
-			ROUND(rp.sold_quantity_15d::numeric
+			ROUND(` + soldLast + `::numeric
 				/ COALESCE(NULLIF(lp.unit_per_pack, 0), 1)
 				* COALESCE(lprice.retail_price_vat, 0), 2) AS sold_amount_15d,
-			rp.sold_change_percent      AS sold_change_percent,
+			` + soldChange + `          AS sold_change_percent,
 			rp.created_at               AS created_at,
 			rp.updated_at               AS updated_at
 		FROM reserved_products rp
@@ -359,7 +414,7 @@ func reservedProductListSQL(params *domain.ReservedProductQueryParams, openReser
 			WHERE idd.product_id = lp.id
 			ORDER BY idd.created_at DESC
 			LIMIT 1
-		) lprice ON TRUE
+		) lprice ON TRUE` + storeJoin + `
 		WHERE ` + strings.Join(where, " AND ")
 
 	if openReserveId == "" || (params.IsActive != nil && !*params.IsActive) {
@@ -382,8 +437,34 @@ func reservedProductListSQL(params *domain.ReservedProductQueryParams, openReser
 		args = append(args, condArgs...)
 	}
 
-	// Qo'lda kiritilganlar 1C ro'yxatida yo'q, ya'ni umumiy sold_* raqamlari ham yo'q —
-	// pachka hisobi ham 0, shuning uchun top_selling da ular oxirida qoladi.
+	// Qo'lda kiritilganlar 1C ro'yxatida yo'q, ya'ni umumiy sold_* raqamlari ham yo'q.
+	// store_id bo'lsa (ochiq hujjat faqat do'konda bo'ladi) o'sha do'kondagi savdosi
+	// ko'rsatiladi. Narx olinmaydi, ya'ni summa 0 — top_selling da ular oxirida qoladi.
+	manualSold := `
+			0::bigint                   AS sold_quantity_15d,
+			0::bigint                   AS sold_quantity_prev_15d,
+			0::numeric                  AS sold_packs_15d,
+			0::numeric                  AS sold_packs_prev_15d,
+			0::numeric                  AS retail_price_vat,
+			0::numeric                  AS sold_amount_15d,
+			NULL::numeric               AS sold_change_percent,`
+	manualJoin := ""
+	if storeID != "" {
+		manualSold = `
+			COALESCE(ss.last_window, 0) AS sold_quantity_15d,
+			COALESCE(ss.prev_window, 0) AS sold_quantity_prev_15d,
+			ROUND(COALESCE(ss.last_window, 0)::numeric
+				/ COALESCE(NULLIF(mp.unit_per_pack, 0), 1), 2) AS sold_packs_15d,
+			ROUND(COALESCE(ss.prev_window, 0)::numeric
+				/ COALESCE(NULLIF(mp.unit_per_pack, 0), 1), 2) AS sold_packs_prev_15d,
+			0::numeric                  AS retail_price_vat,
+			0::numeric                  AS sold_amount_15d,
+			` + storeSoldChangePercentSQL + ` AS sold_change_percent,`
+		manualJoin = `
+		LEFT JOIN products mp ON mp.id = rd.product_id
+		LEFT JOIN ss ON ss.product_id = rd.product_id`
+	}
+
 	query += `
 		UNION ALL
 		SELECT
@@ -392,17 +473,10 @@ func reservedProductListSQL(params *domain.ReservedProductQueryParams, openReser
 			rd.product_name             AS name,
 			rd.material_code            AS material_code,
 			TRUE                        AS is_active,
-			'manual'                    AS source,
-			0::bigint                   AS sold_quantity_15d,
-			0::bigint                   AS sold_quantity_prev_15d,
-			0::numeric                  AS sold_packs_15d,
-			0::numeric                  AS sold_packs_prev_15d,
-			0::numeric                  AS retail_price_vat,
-			0::numeric                  AS sold_amount_15d,
-			NULL::numeric               AS sold_change_percent,
+			'manual'                    AS source,` + manualSold + `
 			rd.created_at               AS created_at,
 			rd.updated_at               AS updated_at
-		FROM reserve_details rd
+		FROM reserve_details rd` + manualJoin + `
 		WHERE ` + strings.Join(manualWhere, " AND ")
 
 	return query, args

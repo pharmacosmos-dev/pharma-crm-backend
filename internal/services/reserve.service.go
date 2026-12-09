@@ -275,19 +275,21 @@ func (s *Services) GetReserveById(ctx context.Context, id string) (*domain.Reser
 		return nil, domain.NotFoundError
 	}
 
-	details, _, err := s.GetReserveDetails(ctx, &domain.ReserveDetailQueryParams{ReserveId: id})
-	if err != nil {
-		return nil, err
+	// Hujjat ichidagi qatorlar statistikasiz: ular faqat detail ro'yxatida kerak.
+	if err := s.db.WithContext(ctx).
+		Raw(reserveDetailSelectSQL+` WHERE d.reserve_id = ? ORDER BY d.created_at ASC, d.id ASC`, id).
+		Scan(&reserve.Details).Error; err != nil {
+		s.log.Errorf("reserve: could not read details of %s: %v", id, err)
+		return nil, domain.InternalServerError
 	}
-	reserve.Details = details
 
 	return &reserve, nil
 }
 
-// GetReserveDetails — hujjat qatorlari. Limit berilmasa hammasi qaytadi.
+// GetReserveDetails — hujjat qatorlari
 func (s *Services) GetReserveDetails(
 	ctx context.Context, params *domain.ReserveDetailQueryParams,
-) ([]domain.ReserveDetail, int64, error) {
+) ([]domain.ReserveDetailListItem, int64, error) {
 	where := []string{"d.reserve_id = ?"}
 	args := []any{params.ReserveId}
 
@@ -304,13 +306,52 @@ func (s *Services) GetReserveDetails(
 		return nil, 0, domain.InternalServerError
 	}
 
-	listQuery := reserveDetailSelectSQL + ` WHERE ` + condition + ` ORDER BY d.created_at ASC, d.id ASC`
+	pageQuery := reserveDetailSelectSQL + ` WHERE ` + condition + ` ORDER BY d.created_at ASC, d.id ASC`
 	if params.Limit > 0 {
-		listQuery += ` LIMIT ? OFFSET ?`
+		pageQuery += ` LIMIT ? OFFSET ?`
 		args = append(args, params.Limit, params.Offset)
 	}
 
-	var details []domain.ReserveDetail
+	// sold_* — hujjat do'konining oxirgi 15 / oldingi 15 kunlik savdosi, so'rov paytida
+	// (storeSoldCTE). WITH so'rov boshida, shuning uchun uning argumentlari birinchi.
+	soldCTE, soldArgs := storeSoldCTE(`(SELECT store_id FROM reserves WHERE id = ?::uuid)`, params.ReserveId)
+	args = append(soldArgs, args...)
+
+	listQuery := `
+		WITH ` + soldCTE + `
+		SELECT
+			x.*,
+			EXISTS (
+				SELECT 1 FROM store_products h
+				WHERE h.product_id = x.product_id AND h.store_id = r.store_id
+			)                                              AS has_history,
+			COALESCE(ss.last_window, 0)                    AS sold_quantity_15d,
+			COALESCE(ss.prev_window, 0)                    AS sold_quantity_prev_15d,
+			ROUND(COALESCE(ss.last_window, 0)::numeric
+				/ COALESCE(NULLIF(x.unit_per_pack, 0), 1), 2)      AS sold_packs_15d,
+			ROUND(COALESCE(ss.prev_window, 0)::numeric
+				/ COALESCE(NULLIF(x.unit_per_pack, 0), 1), 2)      AS sold_packs_prev_15d,
+			COALESCE(lprice.retail_price_vat, 0)           AS retail_price_vat,
+			ROUND(COALESCE(ss.last_window, 0)::numeric
+				/ COALESCE(NULLIF(x.unit_per_pack, 0), 1)
+				* COALESCE(lprice.retail_price_vat, 0), 2)         AS sold_amount_15d,
+			` + storeSoldChangePercentSQL + `                AS sold_change_percent,
+			-- 1C ro'yxatida yo'q (qo'lda kiritilgan) mahsulot reserved-products'dagi kabi aktiv.
+			COALESCE(rp.is_active, TRUE)                   AS is_active
+		FROM (` + pageQuery + `) x
+		JOIN reserves r ON r.id = x.reserve_id
+		LEFT JOIN reserved_products rp ON rp.material_code = x.material_code
+		LEFT JOIN ss ON ss.product_id = x.product_id
+		LEFT JOIN LATERAL (
+			SELECT idd.retail_price_vat
+			FROM import_details idd
+			WHERE idd.product_id = x.product_id
+			ORDER BY idd.created_at DESC
+			LIMIT 1
+		) lprice ON TRUE
+		ORDER BY x.created_at ASC, x.id ASC`
+
+	var details []domain.ReserveDetailListItem
 	if err := s.db.WithContext(ctx).Raw(listQuery, args...).Scan(&details).Error; err != nil {
 		s.log.Errorf("reserve detail: could not get list: %v", err)
 		return nil, 0, domain.InternalServerError

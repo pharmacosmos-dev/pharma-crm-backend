@@ -4752,8 +4752,10 @@ func (h *ProductHandler) PublicList(c *gin.Context) {
 // @Description transfer yoki sotuv bo'lmagan, ya'ni frontend uni yangi mahsulot deb belgilaydi.
 // @Description store_id berilsa o'sha do'kon bo'yicha, berilmasa barcha do'konlar bo'yicha.
 // @Description Savdo dinamikasi (sold_quantity_15d, sold_quantity_prev_15d, sold_change_percent) —
-// @Description har doim BARCHA aptekalar bo'yicha, store_id ga bog'liq emas: 1C importida
-// @Description hisoblanib ustunlarga yoziladi. Oldingi 15 kunda savdo bo'lmasa foiz null (0 emas).
+// @Description store_id (berilmasa token'dagi do'kon) bo'yicha: o'sha aptekaning oxirgi 15 va
+// @Description undan oldingi 15 kunlik savdosi, so'rov paytida hisoblanadi. Do'kon aniqlanmasa
+// @Description (admin, store_id siz) — barcha aptekalar bo'yicha, 1C importida hisoblangan raqamlar.
+// @Description Oldingi 15 kunda savdo bo'lmasa foiz null (0 emas).
 // @Description sold_packs_15d va sold_packs_prev_15d — o'sha raqamlarning pachka hisobi
 // @Description (dona / unit_per_pack): masalan 10 200 donali dorining 948 600 donasi = 93 pachka.
 // @Description retail_price_vat — mahsulotning eng oxirgi importdagi pachka narxi (NDS bilan),
