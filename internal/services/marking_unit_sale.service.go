@@ -625,6 +625,7 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 		COALESCE(s.online_status = ?, false) AS is_canceled,
 		ci.unit_quantity,
 		cardinality(ci.markings) AS marking_count,
+		ci.markings,
 		s.store_id,
 		st.name AS store_name,
 		s.employee_id,
@@ -644,5 +645,30 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 		return nil, domain.InternalServerError
 	}
 
+	unitPerPack := max(res.UnitPerPack, 1)
+	for i := range res.Sales {
+		sale := &res.Sales[i]
+		sale.UnitQuantity = markingShareOfUnits(sale.Markings, res.Marking, sale.UnitQuantity, unitPerPack)
+	}
+
 	return &res, nil
+}
+
+// markingShareOfUnits: savdo qatoridagi donalardan markirovkaga tushgani. Donalar markings
+// tartibida pachkalab taqsimlanadi (unit_per_pack=5, 13 dona -> 5, 5, 3); takrorlangan
+// markirovka ApplyMarkingUnitSale dagidek bir marta hisoblanadi.
+func markingShareOfUnits(markings []string, marking string, unitQuantity, unitPerPack int) int {
+	seen := make(map[string]bool, len(markings))
+	for _, m := range markings {
+		if seen[m] {
+			continue
+		}
+		if m == marking {
+			return min(max(unitQuantity, 0), unitPerPack)
+		}
+		seen[m] = true
+		unitQuantity -= unitPerPack
+	}
+
+	return 0
 }
