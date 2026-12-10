@@ -5036,7 +5036,7 @@ const xtraceLookupTimeout = 5 * time.Second
 
 // GetMarkingInfo godoc
 // @Summary      Get marking info
-// @Description  Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity), savdolar tarixi (apteka, xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob bermasa xtrace null bo'ladi.
+// @Description  Markirovka bo'yicha to'liq ma'lumot: qaysi dori, nechta sotilgan (sold_quantity), nechta qolgan (stock_quantity), savdolar tarixi (apteka, xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob bermasa xtrace null bo'ladi. Tarixda vozvratlar ham bor (sale_type RETURN, unit_quantity — qaytarilgan dona, musbat): sold_quantity = SALE donalari - RETURN donalari.
 // @Tags         products
 // @Security     BearerAuth
 // @Produce      json

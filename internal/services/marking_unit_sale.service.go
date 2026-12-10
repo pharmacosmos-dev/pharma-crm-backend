@@ -614,6 +614,8 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 
 	// Qator markirovkaning birinchi hisobga olingan savdosida yaratiladi, undan oldingi savdolar
 	// sold_quantity ga kirmagan. completed_at — UTC; 1 daqiqa — app va DB soatlari farqi uchun.
+	// Vozvratlar (stage 11, sale_type RETURN) ham olinadi: ReverseMarkingUnitSale ularni
+	// sold_quantity dan ayiradi, aks holda tarix sold_quantity dan ko'p ko'rinardi.
 	countedFrom := res.CreatedAt.UTC().Add(-time.Minute)
 
 	res.Sales = []domain.MarkingInfoSale{}
@@ -636,10 +638,11 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	LEFT JOIN stores st ON st.id = s.store_id
 	LEFT JOIN employees e ON e.id = s.employee_id
 	WHERE ci.markings @> ARRAY[?]::text[]
-		AND s.stage = ?
+		AND s.stage IN (?, ?)
 		AND s.completed_at >= ?
 	ORDER BY s.completed_at DESC`,
-		constants.SaleOnlineStageCanceled, res.Marking, constants.SaleStageFinished, countedFrom).Scan(&res.Sales).Error
+		constants.SaleOnlineStageCanceled, res.Marking,
+		constants.SaleStageFinished, constants.SaleStageReturnedFinish, countedFrom).Scan(&res.Sales).Error
 	if err != nil {
 		s.log.Errorf("could not get sales of marking(%s): %v", marking, err)
 		return nil, domain.InternalServerError

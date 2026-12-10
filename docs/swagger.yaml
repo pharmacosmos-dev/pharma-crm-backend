@@ -17939,7 +17939,9 @@ paths:
       description: 'Markirovka bo''yicha to''liq ma''lumot: qaysi dori, nechta sotilgan
         (sold_quantity), nechta qolgan (stock_quantity), savdolar tarixi (apteka,
         xodim, sale_number, vaqt) va Asl Belgisi dagi holati (xtrace). xTrace javob
-        bermasa xtrace null bo''ladi.'
+        bermasa xtrace null bo''ladi. Tarixda vozvratlar ham bor (sale_type RETURN,
+        unit_quantity — qaytarilgan dona, musbat): sold_quantity = SALE donalari -
+        RETURN donalari.'
       parameters:
       - description: 'Markirovka (URL-encoded): to''liq kod yoki faqat 31 belgili
           identifikatsiya qismi (01+GTIN+21+seriya)'
@@ -18721,8 +18723,10 @@ paths:
         transfer yoki sotuv bo'lmagan, ya'ni frontend uni yangi mahsulot deb belgilaydi.
         store_id berilsa o'sha do'kon bo'yicha, berilmasa barcha do'konlar bo'yicha.
         Savdo dinamikasi (sold_quantity_15d, sold_quantity_prev_15d, sold_change_percent) —
-        har doim BARCHA aptekalar bo'yicha, store_id ga bog'liq emas: 1C importida
-        hisoblanib ustunlarga yoziladi. Oldingi 15 kunda savdo bo'lmasa foiz null (0 emas).
+        store_id (berilmasa token'dagi do'kon) bo'yicha: o'sha aptekaning oxirgi 15 va
+        undan oldingi 15 kunlik savdosi, so'rov paytida hisoblanadi. Do'kon aniqlanmasa
+        (admin, store_id siz) — barcha aptekalar bo'yicha, 1C importida hisoblangan raqamlar.
+        Oldingi 15 kunda savdo bo'lmasa foiz null (0 emas).
         sold_packs_15d va sold_packs_prev_15d — o'sha raqamlarning pachka hisobi
         (dona / unit_per_pack): masalan 10 200 donali dorining 948 600 donasi = 93 pachka.
         retail_price_vat — mahsulotning eng oxirgi importdagi pachka narxi (NDS bilan),

@@ -54,9 +54,11 @@ type MarkingInfo struct {
 	Xtrace *XtraceInfo       `gorm:"-" json:"xtrace"` // Asl Belgisi; xTrace javob bermasa null
 }
 
-// MarkingInfoSale: markirovka qatnashgan yakunlangan savdo (stage 9).
+// MarkingInfoSale: markirovka qatnashgan yakunlangan savdo (stage 9) yoki vozvrat
+// (stage 11, sale_type RETURN).
 // UnitQuantity — savdo qatoridagi donalardan shu markirovkaga tushgani: markings tartibida
-// har bir markirovkaga bittadan pachka (unit_per_pack), oxirgisiga qolgan dona.
+// har bir markirovkaga bittadan pachka (unit_per_pack), oxirgisiga qolgan dona. Vozvratda —
+// qaytarilgan dona (musbat): sold_quantity = SALE donalari - RETURN donalari.
 type MarkingInfoSale struct {
 	SaleId       string            `gorm:"column:sale_id" json:"sale_id"`
 	SaleNumber   int               `gorm:"column:sale_number" json:"sale_number"`
