@@ -133,6 +133,7 @@ func (s *Services) GetTransferById(ctx context.Context, transferId string) (*dom
 		AcceptedBy        string     `gorm:"accepted_by"`
 		CreatedByName     string     `gorm:"created_by_name"`
 		UpdatedByName     string     `gorm:"updated_by_name"`
+		UpdatedByRoleType string     `gorm:"updated_by_role_type"`
 		AcceptedByName    string     `gorm:"accepted_by_name"`
 		CreatedAt         *time.Time `gorm:"created_at"`
 		UpdatedAt         *time.Time `gorm:"updated_at"`
@@ -172,6 +173,7 @@ func (s *Services) GetTransferById(ctx context.Context, transferId string) (*dom
 			"ts.phone AS to_store_phone",
 			"e.full_name AS created_by_name",
 			"e2.full_name AS updated_by_name",
+			"COALESCE(e2.role_type, '') AS updated_by_role_type",
 			"e3.full_name AS accepted_by_name",
 		).
 		Table("transfers t").
@@ -219,6 +221,7 @@ func (s *Services) GetTransferById(ctx context.Context, transferId string) (*dom
 		UpdatedBy: domain.NewNullStruct(domain.TransferEmployee{
 			Id:       tmpTransfer.UpdatedBy,
 			FullName: tmpTransfer.UpdatedByName,
+			RoleType: tmpTransfer.UpdatedByRoleType,
 		}, tmpTransfer.UpdatedBy != ""),
 		AcceptedBy: domain.NewNullStruct(domain.TransferEmployee{
 			Id:       tmpTransfer.AcceptedBy,

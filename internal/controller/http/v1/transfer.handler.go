@@ -971,7 +971,13 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 	}
 
 	// nakladnoy name
-	nakladnoyName := fmt.Sprintf("НАКЛАДНАЯ № %s от %s г.", transfer.PublicId, time.Now().Format("02.01.2006"))
+	// nakladnoy sanasi — transfer yaratilgan kun (Toshkent vaqti bilan)
+	nakladnoyDate := time.Now()
+	if transfer.CreatedAt != nil {
+		nakladnoyDate = *transfer.CreatedAt
+	}
+	nakladnoyName := fmt.Sprintf("НАКЛАДНАЯ № %s от %s г.", transfer.PublicId,
+		nakladnoyDate.In(time.FixedZone("Asia/Tashkent", 5*60*60)).Format("02.01.2006"))
 	fromStore := "Поставщик: " + transfer.FromStore.Value.Name
 	toStore := "Получатель: " + transfer.ToStore.Value.Name
 	fromStoreAddress := "Адрес: " + transfer.FromStore.Value.Address
@@ -1120,7 +1126,12 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 	pdf.CellFormat(100, 7, "Руководитель предприятия: _______________", "", 0, "L", false, 0, "")
 	pdf.CellFormat(100, 7, "Получил: "+transferEmployeeName(transfer.AcceptedBy, "_______________"), "", 1, "L", false, 0, "")
 	pdf.CellFormat(100, 7, "Гл. бухгалтер: _______________", "", 0, "L", false, 0, "")
-	pdf.CellFormat(100, 7, "Товар отпустил: "+transferEmployeeName(transfer.UpdatedBy, "_______________"), "", 1, "L", false, 0, "")
+	// role_type'i bo'sh yoki avtozakaz menejeri bo'lgan xodim ismi chiqmaydi
+	releasedBy := "_______________"
+	if roleType := strings.ToLower(strings.TrimSpace(transfer.UpdatedBy.Value.RoleType)); roleType != "" && roleType != domain.RoleTypeAutoOrderManager {
+		releasedBy = transferEmployeeName(transfer.UpdatedBy, releasedBy)
+	}
+	pdf.CellFormat(100, 7, "Товар отпустил: "+releasedBy, "", 1, "L", false, 0, "")
 
 	savePdfToUploads(c, pdf, *h.log, "Nakladnoy_"+transfer.PublicId)
 }

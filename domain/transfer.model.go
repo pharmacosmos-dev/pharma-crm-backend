@@ -48,6 +48,7 @@ type Transfer struct {
 type TransferEmployee struct {
 	Id       string `gorm:"id" json:"id"`
 	FullName string `gorm:"full_name" json:"full_name"`
+	RoleType string `gorm:"-" json:"-"` // faqat nakladnoy PDF uchun (GetTransferById: updated_by)
 }
 
 type TransferStore struct {
