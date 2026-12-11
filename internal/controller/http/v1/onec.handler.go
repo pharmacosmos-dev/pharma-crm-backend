@@ -517,7 +517,7 @@ func (h *ProductOnecHandler) GetToken(c *gin.Context) {
 
 // SaveXtraceToken godoc
 // @Summary Save xTrace API key
-// @Description Save new xTrace (Asl Belgisi) API key provided by 1C. The latest key is used
+// @Description Save new xTrace (Asl Belgisi) API key provided by 1C. The latest key is used. Without store_code the key is shared by all stores; with store_code it is used only for that store (owner_tin: that key owner's TIN)
 // @Tags 	1C Api
 // @Security     BearerAuth
 // @Accept 	json

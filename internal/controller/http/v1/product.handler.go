@@ -5013,6 +5013,7 @@ func productPhotoMaterialCode(name string) int {
 // @Security     BearerAuth
 // @Produce      json
 // @Param        marking  query  string  true  "Markirovka (URL-encoded)"
+// @Param        store_id query  string  false "Do'kon (xTrace kalitini tanlash uchun); yuborilmasa tokendagi do'kon"
 // @Success      200  {object}  v1.Response{data=domain.XtraceInfo}
 // @Failure      400  {object}  v1.Response
 // @Failure      424  {object}  v1.Response
@@ -5022,13 +5023,21 @@ func (h *ProductHandler) GetXtraceInfo(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), constants.DefaultContextTimeout)
 	defer cancel()
 
-	res, err := h.service.GetXtraceInfo(ctx, c.Query("marking"))
+	res, err := h.service.GetXtraceInfo(ctx, c.Query("marking"), h.xtraceStoreId(c))
 	if err != nil {
 		handleServiceResponse(c, nil, err)
 		return
 	}
 
 	handleResponse(c, OK, res)
+}
+
+// xtraceStoreId: xTrace kaliti qaysi do'konniki bo'lishi — ?store_id, bo'lmasa tokendagi do'kon.
+func (h *ProductHandler) xtraceStoreId(c *gin.Context) string {
+	if storeId := c.Query("store_id"); storeId != "" {
+		return storeId
+	}
+	return h.service.GetSignedUser(c).StoreId
 }
 
 // Asl Belgisi javobini shundan ortiq kutmaydi (GetMarkingInfo, UpdateMarkings)
@@ -5041,6 +5050,7 @@ const xtraceLookupTimeout = 5 * time.Second
 // @Security     BearerAuth
 // @Produce      json
 // @Param        marking  query  string  true  "Markirovka (URL-encoded): to'liq kod yoki faqat 31 belgili identifikatsiya qismi (01+GTIN+21+seriya)"
+// @Param        store_id query  string  false "Do'kon (xTrace kalitini tanlash uchun); yuborilmasa tokendagi do'kon"
 // @Success      200  {object}  v1.Response{data=domain.MarkingInfo}
 // @Failure      400  {object}  v1.Response
 // @Failure      404  {object}  v1.Response
@@ -5066,7 +5076,7 @@ func (h *ProductHandler) GetMarkingInfo(c *gin.Context) {
 	xtraceCtx, xtraceCancel := context.WithTimeout(c.Request.Context(), xtraceLookupTimeout)
 	defer xtraceCancel()
 
-	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, marking)
+	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, marking, h.xtraceStoreId(c))
 	if err != nil {
 		h.log.Warnf("could not get xtrace info for marking(%s): %v", marking, err)
 	}

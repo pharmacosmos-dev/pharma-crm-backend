@@ -3,6 +3,10 @@ package domain
 // XtraceTokenRequest: 1C beradigan xTrace (Asl Belgisi) API kaliti.
 type XtraceTokenRequest struct {
 	ApiKey string `json:"api_key" binding:"required"`
+	// yuborilmasa umumiy kalit (hamma do'konlar), yuborilsa faqat shu do'kon uchun
+	StoreCode *int `json:"store_code"`
+	// kalit egasining STIRi; yuborilmasa firmamiz STIRi olinadi
+	OwnerTin string `json:"owner_tin"`
 }
 
 // XtraceInfo: markirovkaning xTrace'dagi holati.

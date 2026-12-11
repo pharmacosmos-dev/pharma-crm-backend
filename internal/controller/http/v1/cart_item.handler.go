@@ -326,7 +326,15 @@ func (h *CartItemHandler) UpdateMarkings(c *gin.Context) {
 	xtraceCtx, xtraceCancel := context.WithTimeout(c.Request.Context(), xtraceLookupTimeout)
 	defer xtraceCancel()
 
-	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, req.Marking)
+	// xTrace kaliti do'konga qarab tanlanadi (alohida kalitli do'konlar bor)
+	xtraceStoreId := req.StoreId
+	if xtraceStoreId == "" {
+		if xtraceStoreId, err = h.service.GetCartItemStoreId(ctx, id); err != nil {
+			h.log.Warnf("could not get store of cart_item(%s): %v", id, err)
+		}
+	}
+
+	res.Xtrace, err = h.service.GetXtraceInfo(xtraceCtx, req.Marking, xtraceStoreId)
 	if err != nil {
 		h.log.Warnf("could not get xtrace info for cart_item(%s): %v", id, err)
 	}

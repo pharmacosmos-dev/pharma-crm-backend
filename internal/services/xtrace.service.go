@@ -32,14 +32,17 @@ var xtraceClient = &http.Client{
 	},
 }
 
-// SaveXtraceToken: yangi kalitni saqlaydi. Har doim eng oxirgi kalit ishlatiladi.
+// SaveXtraceToken: yangi kalitni saqlaydi. store_code berilsa kalit faqat o'sha do'kon uchun,
+// aks holda umumiy. Har birida eng oxirgi kalit ishlatiladi (getXtraceToken).
 func (s *Services) SaveXtraceToken(ctx context.Context, req *domain.XtraceTokenRequest) error {
 	apiKey := strings.TrimSpace(req.ApiKey)
 	if apiKey == "" {
 		return domain.InvalidRequestBodyError
 	}
 
-	err := s.db.WithContext(ctx).Exec(`INSERT INTO xtrace_tokens (api_key) VALUES (?)`, apiKey).Error
+	err := s.db.WithContext(ctx).
+		Exec(`INSERT INTO xtrace_tokens (api_key, store_code, owner_tin) VALUES (?, ?, NULLIF(?, ''))`,
+			apiKey, req.StoreCode, strings.TrimSpace(req.OwnerTin)).Error
 	if err != nil {
 		// err yozilmaydi: unda kalit bo'lishi mumkin
 		s.log.Errorf("could not save xtrace token")
@@ -79,22 +82,16 @@ func gtinFromMarking(marking string) string {
 }
 
 // GetXtraceInfo: markirovkaning xTrace'dagi holati — kimniki, sotish mumkinmi, seriyasi va muddati.
-func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.XtraceInfo, error) {
+// storeId — qaysi do'kon uchun so'ralmoqda: do'konning o'z kaliti bo'lsa o'sha ishlatiladi.
+func (s *Services) GetXtraceInfo(ctx context.Context, marking, storeId string) (*domain.XtraceInfo, error) {
 	code := xtraceIdentificationCode(marking)
 	if len(code) < xtraceMinCodeLength {
 		return nil, domain.InvalidQueryError
 	}
 
-	var apiKey string
-	err := s.db.WithContext(ctx).
-		Raw(`SELECT api_key FROM xtrace_tokens ORDER BY created_at DESC LIMIT 1`).
-		Scan(&apiKey).Error
+	apiKey, ownerTin, err := s.getXtraceToken(ctx, storeId)
 	if err != nil {
-		s.log.Errorf("could not get xtrace token: %v", err)
-		return nil, domain.InternalServerError
-	}
-	if apiKey == "" {
-		return nil, domain.XtraceTokenInvalidError
+		return nil, err
 	}
 
 	body, err := json.Marshal(map[string]any{
@@ -157,7 +154,7 @@ func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.X
 	turnover := item.TurnoverData
 
 	res.Found = true
-	res.IsOurs = turnover.OwnerInfo.OwnerTin == xtraceOwnerTin
+	res.IsOurs = turnover.OwnerInfo.OwnerTin == ownerTin
 	res.Status = item.CodeData.Status
 	res.OwnerTin = turnover.OwnerInfo.OwnerTin
 	res.OwnerName = turnover.OwnerInfo.OwnerName["uz"]
@@ -194,6 +191,46 @@ func (s *Services) GetXtraceInfo(ctx context.Context, marking string) (*domain.X
 	}
 
 	return res, nil
+}
+
+// getXtraceToken: do'konning o'z kaliti (xtrace_tokens.store_code = stores.store_code) bo'lsa o'sha,
+// aks holda umumiy kalit (store_code NULL). Ikkalasida ham eng oxirgisi olinadi.
+// ownerTin — kalit egasining STIRi, qutining "bizniki"ligi shu bilan solishtiriladi.
+func (s *Services) getXtraceToken(ctx context.Context, storeId string) (apiKey, ownerTin string, err error) {
+	var row struct {
+		ApiKey   string
+		OwnerTin string
+	}
+	err = s.db.WithContext(ctx).Raw(`
+	SELECT xt.api_key, COALESCE(NULLIF(xt.owner_tin, ''), ?) AS owner_tin
+	FROM xtrace_tokens xt
+	WHERE xt.store_code IS NULL
+		OR xt.store_code = (SELECT st.store_code FROM stores st WHERE st.id = NULLIF(?, '')::uuid)
+	ORDER BY (xt.store_code IS NOT NULL) DESC, xt.created_at DESC
+	LIMIT 1`, xtraceOwnerTin, storeId).Scan(&row).Error
+	if err != nil {
+		s.log.Errorf("could not get xtrace token for store(%s): %v", storeId, err)
+		return "", "", domain.InternalServerError
+	}
+	if row.ApiKey == "" {
+		return "", "", domain.XtraceTokenInvalidError
+	}
+
+	return row.ApiKey, row.OwnerTin, nil
+}
+
+// GetCartItemStoreId: cart_item savdosining do'koni.
+func (s *Services) GetCartItemStoreId(ctx context.Context, cartItemId string) (string, error) {
+	var storeId string
+	err := s.db.WithContext(ctx).
+		Raw(`SELECT s.store_id FROM cart_items ci JOIN sales s ON s.id = ci.sale_id WHERE ci.id = ?`, cartItemId).
+		Scan(&storeId).Error
+	if err != nil {
+		s.log.Errorf("could not get store of cart_item(%s): %v", cartItemId, err)
+		return "", domain.InternalServerError
+	}
+
+	return storeId, nil
 }
 
 // getUnitPerPackByGtin: qutidagi dona soni. Barcode bazada GTIN'ning boshidagi nollarsiz saqlanadi.
