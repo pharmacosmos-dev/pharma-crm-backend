@@ -537,13 +537,13 @@ func (s *Services) DashboardTransaction(ctx context.Context, params *domain.Dash
 		Select(
 			"CASE s.stage WHEN 9 THEN 'Товары' WHEN 11 THEN 'Возвраты' END AS name",
 			"SUM(ci.total_price) AS amount",
-			// har bir cart_item: butun pochkalar va pochkaga to'lmagan qoldiq donalar
-			// (unit_per_pack 0/NULL bo'lsa 1 deb olinadi — 0 ga bo'linish bo'lmasin).
-			// count = pack_count + unit_count
-			`COALESCE(SUM(ci.unit_quantity / COALESCE(NULLIF(p.unit_per_pack, 0), 1)
-				+ ci.unit_quantity % COALESCE(NULLIF(p.unit_per_pack, 0), 1)), 0) AS count`,
-			"COALESCE(SUM(ci.unit_quantity / COALESCE(NULLIF(p.unit_per_pack, 0), 1)), 0) AS pack_count",
-			"COALESCE(SUM(ci.unit_quantity % COALESCE(NULLIF(p.unit_per_pack, 0), 1)), 0) AS unit_count",
+			// tranzaksiyalar (cart_items qatorlari) soni, sotilgan miqdor emas:
+			// pack_count — butun pochka bilan sotilgan (unit_quantity unit_per_pack ga qoldiqsiz bo'linadi),
+			// unit_count — dona bilan sotilgan (qoldiq bor). count = pack_count + unit_count.
+			// unit_per_pack 0/NULL bo'lsa 1 deb olinadi — 0 ga bo'linish bo'lmasin.
+			"COUNT(*) AS count",
+			"COUNT(*) FILTER (WHERE ci.unit_quantity % COALESCE(NULLIF(p.unit_per_pack, 0), 1) = 0) AS pack_count",
+			"COUNT(*) FILTER (WHERE ci.unit_quantity % COALESCE(NULLIF(p.unit_per_pack, 0), 1) <> 0) AS unit_count",
 		).
 		Table("cart_items ci").
 		Joins("JOIN sales s ON s.id = ci.sale_id").

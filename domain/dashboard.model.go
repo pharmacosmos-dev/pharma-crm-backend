@@ -175,8 +175,8 @@ type DashboardPaymentDto struct {
 type DashboardTransaction struct {
 	Name                string  `gorm:"name" json:"name"`
 	Count               string  `gorm:"count" json:"count"`
-	PackCount           int64   `gorm:"pack_count" json:"pack_count"` // butun pochkalar soni (unit_quantity / unit_per_pack)
-	UnitCount           int64   `gorm:"unit_count" json:"unit_count"` // pochkaga to'lmagan donalar soni (unit_quantity % unit_per_pack)
+	PackCount           int64   `gorm:"pack_count" json:"pack_count"` // pochka bilan sotilgan cart_items soni
+	UnitCount           int64   `gorm:"unit_count" json:"unit_count"` // dona bilan sotilgan cart_items soni
 	Amount              float64 `gorm:"amount" json:"amount"`
 	Percent             float64 `gorm:"percent" json:"percent"`
 	PreviousTotalAmount float64 `gorm:"previous_total_amount" json:"previous_total_amount"`
