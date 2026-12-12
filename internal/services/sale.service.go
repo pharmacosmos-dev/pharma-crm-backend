@@ -866,20 +866,23 @@ func (s *Services) FinalizeReturnSale(ctx context.Context, tx *gorm.DB, req *dom
 
 // epos result
 func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseRequest, user *domain.EmployeeClaims) (*domain.Sale, error) {
-	// EPOS so'rovini (epos_body) logga yozish — savdo natijasidan qat'i nazar saqlanadi.
-	// epos_body yuborilmagan, null yoki bo'sh ({} / []) bo'lsa log yozilmaydi.
-	var eposBody bytes.Buffer
-	if err := json.Compact(&eposBody, req.EposBody); err == nil {
-		if compact := eposBody.String(); compact != "" && compact != "null" && compact != "{}" && compact != "[]" {
-			go s.saveOnecLog(eposResultLogMethod, compact) // fonda — savdo log yozilishini kutmaydi
-		}
-	}
-
 	// Normalize response_data and update req.Error/Status if needed
 	responseDataStr, err := s.normalizeEposResponse(req)
 	if err != nil {
 		s.log.Errorf("could not normalize epos response: %v", err)
 		return nil, domain.BadRequestError
+	}
+
+	// EPOS so'rovini (epos_body) logga yozish — faqat EPOS muvaffaqiyatli bo'lsa (error=false).
+	// req.Error normalizeEposResponse dan keyin olinadi: response_data ichidagi error=true ham hisobga kiradi.
+	// epos_body yuborilmagan, null yoki bo'sh ({} / []) bo'lsa log yozilmaydi.
+	if !req.Error {
+		var eposBody bytes.Buffer
+		if err := json.Compact(&eposBody, req.EposBody); err == nil {
+			if compact := eposBody.String(); compact != "" && compact != "null" && compact != "{}" && compact != "[]" {
+				go s.saveOnecLog(eposResultLogMethod, compact) // fonda — savdo log yozilishini kutmaydi
+			}
+		}
 	}
 
 	// Convert string to []byte and store in Response field

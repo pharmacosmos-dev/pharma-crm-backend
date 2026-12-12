@@ -3500,6 +3500,13 @@ definitions:
     properties:
       api_key:
         type: string
+      owner_tin:
+        description: kalit egasining STIRi; yuborilmasa firmamiz STIRi olinadi
+        type: string
+      store_code:
+        description: yuborilmasa umumiy kalit (hamma do'konlar), yuborilsa faqat shu
+          do'kon uchun
+        type: integer
     required:
     - api_key
     type: object
@@ -13821,11 +13828,13 @@ paths:
         va soni, summa, sabab, vaqt. summary — filtrlangan natija bo''yicha jami (soni,
         summa, cheklar, aptekalar, sabablar bo''yicha).'
       parameters:
-      - description: Boshlanish sanasi (YYYY-MM-DD, Toshkent vaqti)
+      - description: 'Boshlanish vaqti: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD
+          (Toshkent sanasi)'
         in: query
         name: start_date
         type: string
-      - description: Tugash sanasi (YYYY-MM-DD, shu kun ham kiradi)
+      - description: 'Tugash vaqti: RFC3339 (shu soniya ham kiradi) yoki YYYY-MM-DD
+          (shu kun ham kiradi)'
         in: query
         name: end_date
         type: string
@@ -13886,6 +13895,66 @@ paths:
       security:
       - BearerAuth: []
       summary: EPOS chekida almashtirilgan tovarlar hisoboti
+      tags:
+      - Logs
+  /logs/epos-replacements/export-excel:
+    get:
+      description: '1-list: muammoli tovar (original.name) va necha marta muammo bo''lgani.
+        2-list: o''rniga berilgan tovar (replacements[].name) va necha marta qo''llanilgani.
+        Filtrlar /logs/epos-replacements bilan bir xil, limit/offset yo''q.'
+      parameters:
+      - description: 'Boshlanish vaqti: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD
+          (Toshkent sanasi)'
+        in: query
+        name: start_date
+        type: string
+      - description: 'Tugash vaqti: RFC3339 (shu soniya ham kiradi) yoki YYYY-MM-DD
+          (shu kun ham kiradi)'
+        in: query
+        name: end_date
+        type: string
+      - description: Apteka ID
+        in: query
+        name: store_id
+        type: string
+      - description: Sotuvchi (employee) ID
+        in: query
+        name: seller_id
+        type: string
+      - description: Alishtirish sababi, masalan EPOS_SOLD
+        in: query
+        name: reason
+        type: string
+      - description: Muammoli tovar nomi bo'yicha qidiruv
+        in: query
+        name: product
+        type: string
+      - description: Markirovka bo'yicha qidiruv
+        in: query
+        name: marking
+        type: string
+      - description: Chek (savdo) raqami
+        in: query
+        name: sale_number
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: EPOS almashtirilgan tovarlar — Excel
       tags:
       - Logs
   /loyalty_card:
@@ -17949,6 +18018,11 @@ paths:
         name: marking
         required: true
         type: string
+      - description: Do'kon (xTrace kalitini tanlash uchun); yuborilmasa tokendagi
+          do'kon
+        in: query
+        name: store_id
+        type: string
       produces:
       - application/json
       responses:
@@ -19434,6 +19508,11 @@ paths:
         name: marking
         required: true
         type: string
+      - description: Do'kon (xTrace kalitini tanlash uchun); yuborilmasa tokendagi
+          do'kon
+        in: query
+        name: store_id
+        type: string
       produces:
       - application/json
       responses:
@@ -20079,8 +20158,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Save new xTrace (Asl Belgisi) API key provided by 1C. The latest
-        key is used
+      description: 'Save new xTrace (Asl Belgisi) API key provided by 1C. The latest
+        key is used. Without store_code the key is shared by all stores; with store_code
+        it is used only for that store (owner_tin: that key owner''s TIN)'
       parameters:
       - description: api key
         in: body

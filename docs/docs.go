@@ -15835,13 +15835,13 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Boshlanish sanasi (YYYY-MM-DD, Toshkent vaqti)",
+                        "description": "Boshlanish vaqti: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD (Toshkent sanasi)",
                         "name": "start_date",
                         "in": "query"
                     },
                     {
                         "type": "string",
-                        "description": "Tugash sanasi (YYYY-MM-DD, shu kun ham kiradi)",
+                        "description": "Tugash vaqti: RFC3339 (shu soniya ham kiradi) yoki YYYY-MM-DD (shu kun ham kiradi)",
                         "name": "end_date",
                         "in": "query"
                     },
@@ -15914,6 +15914,93 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/logs/epos-replacements/export-excel": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "1-list: muammoli tovar (original.name) va necha marta muammo bo'lgani. 2-list: o'rniga berilgan tovar (replacements[].name) va necha marta qo'llanilgani. Filtrlar /logs/epos-replacements bilan bir xil, limit/offset yo'q.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Logs"
+                ],
+                "summary": "EPOS almashtirilgan tovarlar — Excel",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Boshlanish vaqti: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD (Toshkent sanasi)",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tugash vaqti: RFC3339 (shu soniya ham kiradi) yoki YYYY-MM-DD (shu kun ham kiradi)",
+                        "name": "end_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Apteka ID",
+                        "name": "store_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Sotuvchi (employee) ID",
+                        "name": "seller_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Alishtirish sababi, masalan EPOS_SOLD",
+                        "name": "reason",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Muammoli tovar nomi bo'yicha qidiruv",
+                        "name": "product",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Markirovka bo'yicha qidiruv",
+                        "name": "marking",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Chek (savdo) raqami",
+                        "name": "sale_number",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
                         }
                     },
                     "400": {
@@ -21695,6 +21782,12 @@ const docTemplate = `{
                         "name": "marking",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Do'kon (xTrace kalitini tanlash uchun); yuborilmasa tokendagi do'kon",
+                        "name": "store_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -23971,6 +24064,12 @@ const docTemplate = `{
                         "name": "marking",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Do'kon (xTrace kalitini tanlash uchun); yuborilmasa tokendagi do'kon",
+                        "name": "store_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -25531,7 +25630,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Save new xTrace (Asl Belgisi) API key provided by 1C. The latest key is used",
+                "description": "Save new xTrace (Asl Belgisi) API key provided by 1C. The latest key is used. Without store_code the key is shared by all stores; with store_code it is used only for that store (owner_tin: that key owner's TIN)",
                 "consumes": [
                     "application/json"
                 ],
@@ -44634,6 +44733,14 @@ const docTemplate = `{
             "properties": {
                 "api_key": {
                     "type": "string"
+                },
+                "owner_tin": {
+                    "description": "kalit egasining STIRi; yuborilmasa firmamiz STIRi olinadi",
+                    "type": "string"
+                },
+                "store_code": {
+                    "description": "yuborilmasa umumiy kalit (hamma do'konlar), yuborilsa faqat shu do'kon uchun",
+                    "type": "integer"
                 }
             }
         },

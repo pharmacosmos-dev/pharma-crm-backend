@@ -2,8 +2,10 @@ package v1
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
 	"github.com/pharma-crm-backend/domain"
 	"github.com/pharma-crm-backend/domain/constants"
 	"github.com/pharma-crm-backend/pkg/utils"
@@ -23,7 +25,78 @@ func (h *LogHandler) LogRoutes(r *gin.RouterGroup) {
 	{
 		logs.GET("", h.FetchLogs)
 		logs.GET("/epos-replacements", h.EposReplacements)
+		logs.GET("/epos-replacements/export-excel", h.ExportEposReplacements)
 	}
+}
+
+// ExportEposReplacements godoc
+// @Summary      EPOS almashtirilgan tovarlar — Excel
+// @Description  1-list: muammoli tovar (original.name) va necha marta muammo bo'lgani. 2-list: o'rniga berilgan tovar (replacements[].name) va necha marta qo'llanilgani. Filtrlar /logs/epos-replacements bilan bir xil, limit/offset yo'q.
+// @Tags         Logs
+// @Security     BearerAuth
+// @Produce      json
+// @Param        start_date   query  string  false  "Boshlanish vaqti: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD (Toshkent sanasi)"
+// @Param        end_date     query  string  false  "Tugash vaqti: RFC3339 (shu soniya ham kiradi) yoki YYYY-MM-DD (shu kun ham kiradi)"
+// @Param        store_id     query  string  false  "Apteka ID"
+// @Param        seller_id    query  string  false  "Sotuvchi (employee) ID"
+// @Param        reason       query  string  false  "Alishtirish sababi, masalan EPOS_SOLD"
+// @Param        product      query  string  false  "Muammoli tovar nomi bo'yicha qidiruv"
+// @Param        marking      query  string  false  "Markirovka bo'yicha qidiruv"
+// @Param        sale_number  query  string  false  "Chek (savdo) raqami"
+// @Success      200  {object}  v1.Response
+// @Failure      400  {object}  v1.Response
+// @Failure      500  {object}  v1.Response
+// @Router       /logs/epos-replacements/export-excel [GET]
+func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
+	var params domain.EposReplacementParams
+	if err := c.ShouldBindQuery(&params); err != nil {
+		handleServiceResponse(c, nil, domain.InvalidQueryError)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), constants.ContextTimeoutForReports)
+	defer cancel()
+
+	originals, replacements, err := h.service.GetEposReplacementNameCounts(ctx, &params)
+	if err != nil {
+		handleServiceResponse(c, nil, err)
+		return
+	}
+
+	f := excelize.NewFile()
+	defer f.Close()
+
+	sheets := []struct {
+		name    string
+		headers []string
+		rows    []domain.EposReplacementNameCount
+	}{
+		{"Muammoli tovarlar", []string{"Tovar nomi", "Muammo soni"}, originals},
+		{"O'rniga berilgan", []string{"Tovar nomi", "Qo'llanilgan soni"}, replacements},
+	}
+	for i, sh := range sheets {
+		if i == 0 {
+			_ = f.SetSheetName("Sheet1", sh.name)
+		} else if _, err := f.NewSheet(sh.name); err != nil {
+			h.log.Errorf("could not create excel sheet: %v", err)
+			handleServiceResponse(c, nil, domain.InternalServerError)
+			return
+		}
+		if err := setExcelHeaders(f, sh.name, sh.headers); err != nil {
+			h.log.Errorf("could not set excel headers: %v", err)
+			handleServiceResponse(c, nil, domain.InternalServerError)
+			return
+		}
+		_ = f.SetColWidth(sh.name, "A", "A", 60)
+		_ = f.SetColWidth(sh.name, "B", "B", 18)
+		for j, r := range sh.rows {
+			row := strconv.Itoa(j + 2)
+			_ = f.SetCellValue(sh.name, "A"+row, r.Name)
+			_ = f.SetCellValue(sh.name, "B"+row, r.Count)
+		}
+	}
+
+	saveExcelToUploads(c, f, *h.log, "epos_replacements")
 }
 
 // EposReplacements godoc

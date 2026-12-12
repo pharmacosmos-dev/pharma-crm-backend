@@ -45,6 +45,12 @@ type EposReplacement struct {
 	Replacements json.RawMessage `gorm:"column:replacements" json:"replacements" swaggertype:"array,object"` // o'rniga berilgan tovar(lar): name, amount, price, barcode, class_code, package_code
 }
 
+// EposReplacementNameCount: tovar nomi bo'yicha necha marta uchragani (Excel eksport uchun).
+type EposReplacementNameCount struct {
+	Name  string `gorm:"column:name" json:"name"`
+	Count int64  `gorm:"column:count" json:"count"`
+}
+
 // EposReplacementReasonCount: sabab bo'yicha soni.
 type EposReplacementReasonCount struct {
 	Reason string `gorm:"column:reason" json:"reason"`

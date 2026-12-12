@@ -215,3 +215,40 @@ func (s *Services) GetEposReplacements(ctx context.Context, params *domain.EposR
 
 	return res, &summary, nil
 }
+
+// GetEposReplacementNameCounts: Excel eksport uchun — filtrlangan natija bo'yicha
+// muammoli tovarlar (original.name) va o'rniga berilgan tovarlar (replacements[].name)
+// necha marta uchragani. Limit/offset qo'llanmaydi.
+func (s *Services) GetEposReplacementNameCounts(ctx context.Context, params *domain.EposReplacementParams) (originals, replacements []domain.EposReplacementNameCount, err error) {
+	cte, args, err := s.eposReplacementRows(params)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	originals = []domain.EposReplacementNameCount{}
+	err = s.db.WithContext(ctx).Raw(cte+`
+	SELECT COALESCE(NULLIF(it->'original'->>'name', ''), '-') AS name, COUNT(*) AS count
+	FROM filtered
+	GROUP BY 1
+	ORDER BY count DESC, name`, args...).Scan(&originals).Error
+	if err != nil {
+		s.log.Errorf("could not get epos replacement original counts: %v", err)
+		return nil, nil, domain.InternalServerError
+	}
+
+	replacements = []domain.EposReplacementNameCount{}
+	err = s.db.WithContext(ctx).Raw(cte+`
+	SELECT COALESCE(NULLIF(r->>'name', ''), '-') AS name, COUNT(*) AS count
+	FROM filtered
+	CROSS JOIN LATERAL jsonb_array_elements(
+		CASE WHEN jsonb_typeof(it->'replacements') = 'array' THEN it->'replacements' ELSE '[]'::jsonb END
+	) r
+	GROUP BY 1
+	ORDER BY count DESC, name`, args...).Scan(&replacements).Error
+	if err != nil {
+		s.log.Errorf("could not get epos replacement replacement counts: %v", err)
+		return nil, nil, domain.InternalServerError
+	}
+
+	return originals, replacements, nil
+}
