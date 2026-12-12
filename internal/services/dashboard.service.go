@@ -538,6 +538,10 @@ func (s *Services) DashboardTransaction(ctx context.Context, params *domain.Dash
 			"CASE s.stage WHEN 9 THEN 'Товары' WHEN 11 THEN 'Возвраты' END AS name",
 			"SUM(ci.total_price) AS amount",
 			"SUM(ci.unit_quantity / p.unit_per_pack) AS count",
+			// har bir cart_item: butun pochkalar va pochkaga to'lmagan qoldiq donalar
+			// (unit_per_pack 0/NULL bo'lsa 1 deb olinadi — 0 ga bo'linish bo'lmasin)
+			"COALESCE(SUM(ci.unit_quantity / COALESCE(NULLIF(p.unit_per_pack, 0), 1)), 0) AS pack_count",
+			"COALESCE(SUM(ci.unit_quantity % COALESCE(NULLIF(p.unit_per_pack, 0), 1)), 0) AS unit_count",
 		).
 		Table("cart_items ci").
 		Joins("JOIN sales s ON s.id = ci.sale_id").
