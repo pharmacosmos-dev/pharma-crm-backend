@@ -880,18 +880,8 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 // markingShareOfUnits: savdo qatoridagi donalardan markirovkaga tushgani. Donalar markings
 // tartibida pachkalab taqsimlanadi (unit_per_pack=5, 13 dona -> 5, 5, 3); takrorlangan
 // markirovka ApplyMarkingUnitSale dagidek bir marta hisoblanadi.
-// Qatorda bitta markirovka bo'lsa hamma donalar unga tushadi, pachkadan ko'p bo'lsa ham: ortiqcha
-// sotilgan donalar ham uning sold_quantity siga yozilgan.
 func markingShareOfUnits(markings []string, marking string, unitQuantity, unitPerPack int) int {
 	seen := make(map[string]bool, len(markings))
-	for _, m := range markings {
-		seen[m] = true
-	}
-	if len(seen) == 1 && seen[marking] {
-		return max(unitQuantity, 0)
-	}
-
-	clear(seen)
 	for _, m := range markings {
 		if seen[m] {
 			continue
