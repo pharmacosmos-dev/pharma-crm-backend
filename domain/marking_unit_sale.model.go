@@ -61,6 +61,7 @@ type MarkingInfo struct {
 // qaytarilgan dona (musbat): sold_quantity = SALE donalari - RETURN donalari.
 type MarkingInfoSale struct {
 	SaleId       string            `gorm:"column:sale_id" json:"sale_id"`
+	CartItemId   string            `gorm:"column:cart_item_id" json:"-"`
 	SaleNumber   int               `gorm:"column:sale_number" json:"sale_number"`
 	SaleType     string            `gorm:"column:sale_type" json:"sale_type"`
 	IsCanceled   bool              `gorm:"column:is_canceled" json:"is_canceled"`

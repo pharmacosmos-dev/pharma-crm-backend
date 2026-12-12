@@ -323,9 +323,40 @@ func (s *Services) lockMarkingUnitSale(ctx context.Context, tx *gorm.DB, marking
 	return &res, result.RowsAffected > 0, nil
 }
 
-// sellMarkingUnits: sotuvni yozadi — fromStock dona qoldiqdan, fromExtra dona imkoniyatdan.
-// Ikkalasi ham sold_quantity ga qo'shiladi.
-func (s *Services) sellMarkingUnits(ctx context.Context, tx *gorm.DB, id string, fromStock, fromExtra int) error {
+// markingMove: bitta markirovkaga tushgan donalar (marking_unit_sale_moves qatori).
+type markingMove struct {
+	MarkingUnitSaleId string
+	SaleId            string
+	OriginSaleId      string
+	CartItemId        string
+	Kind              string
+	FromStock         int
+	FromExtra         int
+	OverUnits         int
+}
+
+func (m *markingMove) units() int {
+	return m.FromStock + m.FromExtra + m.OverUnits
+}
+
+func (s *Services) saveMarkingMove(ctx context.Context, tx *gorm.DB, m *markingMove) error {
+	err := tx.WithContext(ctx).Exec(`
+	INSERT INTO marking_unit_sale_moves
+		(marking_unit_sale_id, sale_id, origin_sale_id, cart_item_id, kind, units, from_stock, from_extra, over_units)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.MarkingUnitSaleId, m.SaleId, m.OriginSaleId, m.CartItemId, m.Kind,
+		m.units(), m.FromStock, m.FromExtra, m.OverUnits).Error
+	if err != nil {
+		s.log.Errorf("could not save marking move of marking_unit_sale(%s): %v", m.MarkingUnitSaleId, err)
+		return domain.InternalServerError
+	}
+
+	return nil
+}
+
+// sellMarkingUnits: sotuvni yozadi — fromStock dona qoldiqdan, fromExtra dona imkoniyatdan,
+// over dona qoplanmagan (qoldiq o'zgarmaydi). Hammasi sold_quantity ga qo'shiladi.
+func (s *Services) sellMarkingUnits(ctx context.Context, tx *gorm.DB, id string, fromStock, fromExtra, over int) error {
 	err := tx.WithContext(ctx).Exec(`
 	UPDATE marking_unit_sales
 	SET
@@ -333,7 +364,7 @@ func (s *Services) sellMarkingUnits(ctx context.Context, tx *gorm.DB, id string,
 		stock_quantity = stock_quantity - ?,
 		extra_quantity = extra_quantity - ?,
 		updated_at     = NOW()
-	WHERE id = ?`, fromStock+fromExtra, fromStock, fromExtra, id).Error
+	WHERE id = ?`, fromStock+fromExtra+over, fromStock, fromExtra, id).Error
 	if err != nil {
 		s.log.Errorf("could not sell marking_unit_sale(%s): %v", id, err)
 		return domain.InternalServerError
@@ -453,6 +484,7 @@ func (s *Services) ApplyMarkingUnitSale(ctx context.Context, tx *gorm.DB, saleId
 
 		// qulflangan qatorlar: imkoniyatdan olishda qayta o'qilmaydi
 		rows := make([]*markingUnitSale, 0, len(item.Markings))
+		moves := make([]markingMove, 0, len(item.Markings))
 		seen := make(map[string]bool, len(item.Markings))
 
 		for _, marking := range item.Markings {
@@ -469,19 +501,18 @@ func (s *Services) ApplyMarkingUnitSale(ctx context.Context, tx *gorm.DB, saleId
 				return err
 			}
 			rows = append(rows, row)
+			moves = append(moves, markingMove{MarkingUnitSaleId: row.Id})
 
 			take := min(row.StockQuantity, remaining)
 			if take <= 0 {
 				continue
 			}
-			if err = s.sellMarkingUnits(ctx, tx, row.Id, take, 0); err != nil {
-				return err
-			}
 			row.StockQuantity -= take
+			moves[len(moves)-1].FromStock = take
 			remaining -= take
 		}
 
-		for _, row := range rows {
+		for i, row := range rows {
 			if remaining <= 0 || !newEpos {
 				break
 			}
@@ -489,16 +520,29 @@ func (s *Services) ApplyMarkingUnitSale(ctx context.Context, tx *gorm.DB, saleId
 			if take <= 0 {
 				continue
 			}
-			if err = s.sellMarkingUnits(ctx, tx, row.Id, 0, take); err != nil {
-				return err
-			}
 			row.ExtraQuantity -= take
+			moves[i].FromExtra = take
 			remaining -= take
 		}
 
-		// chek allaqachon fiskallashgan, shuning uchun savdo to'xtatilmaydi — faqat log
-		if remaining > 0 {
-			s.log.Warnf("markings of cart_item(%s) do not cover sold units: %d left unassigned", item.Id, remaining)
+		// chek allaqachon fiskallashgan, savdo to'xtatilmaydi: qoplanmagan donalar oxirgi markirovkaning
+		// sold_quantity siga qo'shiladi (qoldiq o'zgarmaydi), aks holda ular hisobdan yo'qolardi
+		if remaining > 0 && len(moves) > 0 {
+			s.log.Warnf("markings of cart_item(%s) do not cover sold units: %d recorded as over-sold", item.Id, remaining)
+			moves[len(moves)-1].OverUnits = remaining
+		}
+
+		for _, m := range moves {
+			if m.units() == 0 {
+				continue
+			}
+			if err = s.sellMarkingUnits(ctx, tx, m.MarkingUnitSaleId, m.FromStock, m.FromExtra, m.OverUnits); err != nil {
+				return err
+			}
+			m.SaleId, m.OriginSaleId, m.CartItemId, m.Kind = saleId, saleId, item.Id, constants.SaleTypeSale
+			if err = s.saveMarkingMove(ctx, tx, &m); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -524,13 +568,29 @@ func (s *Services) ReverseMarkingUnitSale(ctx context.Context, tx *gorm.DB, sale
 		returnUnits = s.returnMarkingUnits
 	}
 
+	originSaleId, err := s.getMarkingOriginSaleId(ctx, tx, saleId)
+	if err != nil {
+		return err
+	}
+	// asl savdoda har bir markirovkadan hali qaytarilmagan donalar; asl savdo yangi kodgacha
+	// yakunlangan bo'lsa (yozuvi yo'q) — eski taqsimlash
+	left, err := s.getMarkingReturnableUnits(ctx, tx, originSaleId)
+	if err != nil {
+		return err
+	}
+
 	for _, item := range items {
 		remaining := item.UnitQuantity
+		seen := make(map[string]bool, len(item.Markings))
 
 		for _, marking := range item.Markings {
 			if remaining <= 0 {
 				break
 			}
+			if seen[marking] {
+				continue
+			}
+			seen[marking] = true
 
 			row, found, err := s.lockMarkingUnitSale(ctx, tx, marking)
 			if err != nil {
@@ -540,15 +600,123 @@ func (s *Services) ReverseMarkingUnitSale(ctx context.Context, tx *gorm.DB, sale
 				continue
 			}
 
-			take := min(row.SoldQuantity, row.UnitPerPack, remaining)
-			if take <= 0 {
+			move := markingMove{
+				MarkingUnitSaleId: row.Id, SaleId: saleId, OriginSaleId: originSaleId,
+				CartItemId: item.Id, Kind: constants.SaleTypeReturn,
+			}
+			if left == nil {
+				move.FromStock = min(row.SoldQuantity, row.UnitPerPack, remaining)
+			} else {
+				l := left[row.Id]
+				// avval qoplanmagan donalar: ular qoldiqdan olinmagan, qoldiqqa qaytmaydi
+				move.OverUnits = min(l.Over, remaining)
+				move.FromStock = min(l.Stock, remaining-move.OverUnits)
+				l.Over -= move.OverUnits
+				l.Stock -= move.FromStock
+				left[row.Id] = l
+			}
+			if move.units() <= 0 {
 				continue
 			}
-			if err = returnUnits(ctx, tx, row.Id, take); err != nil {
+
+			if move.OverUnits > 0 {
+				if err = s.unsellOverMarkingUnits(ctx, tx, row.Id, move.OverUnits); err != nil {
+					return err
+				}
+			}
+			if move.FromStock > 0 {
+				if err = returnUnits(ctx, tx, row.Id, move.FromStock); err != nil {
+					return err
+				}
+			}
+			if err = s.saveMarkingMove(ctx, tx, &move); err != nil {
 				return err
 			}
-			remaining -= take
+			remaining -= move.units()
 		}
+	}
+
+	return nil
+}
+
+// getMarkingOriginSaleId: vozvrat (RETURN) uchun asl savdo — parent_id, aks holda (onlayn
+// savdoni bekor qilish) savdoning o'zi.
+func (s *Services) getMarkingOriginSaleId(ctx context.Context, tx *gorm.DB, saleId string) (string, error) {
+	var originId string
+	err := tx.WithContext(ctx).Raw(`
+	SELECT CASE WHEN sale_type = ? AND parent_id IS NOT NULL THEN parent_id ELSE id END::text
+	FROM sales WHERE id = ?`, constants.SaleTypeReturn, saleId).Scan(&originId).Error
+	if err != nil {
+		s.log.Errorf("could not get origin sale of sale(%s): %v", saleId, err)
+		return "", domain.InternalServerError
+	}
+	if originId == "" {
+		originId = saleId
+	}
+
+	return originId, nil
+}
+
+type markingReturnable struct {
+	Stock int // qoldiq/imkoniyatdan sotilgan, hali qaytarilmagan
+	Over  int // qoplanmagan, hali qaytarilmagan
+}
+
+// getMarkingReturnableUnits: asl savdo yozuvlari bo'yicha har bir markirovkadan qaytarish mumkin
+// bo'lgan donalar (SALE - avvalgi RETURN). Savdoning yozuvi bo'lmasa nil.
+func (s *Services) getMarkingReturnableUnits(ctx context.Context, tx *gorm.DB, originSaleId string) (map[string]markingReturnable, error) {
+	var rows []struct {
+		MarkingUnitSaleId string
+		Kind              string
+		Stock             int
+		Over              int
+	}
+	err := tx.WithContext(ctx).Raw(`
+	SELECT marking_unit_sale_id, kind,
+		SUM(from_stock + from_extra) AS stock, SUM(over_units) AS over
+	FROM marking_unit_sale_moves
+	WHERE origin_sale_id = ?
+	GROUP BY marking_unit_sale_id, kind`, originSaleId).Scan(&rows).Error
+	if err != nil {
+		s.log.Errorf("could not get marking moves of sale(%s): %v", originSaleId, err)
+		return nil, domain.InternalServerError
+	}
+
+	var res map[string]markingReturnable
+	for _, r := range rows {
+		if r.Kind != constants.SaleTypeSale {
+			continue
+		}
+		if res == nil {
+			res = make(map[string]markingReturnable, len(rows))
+		}
+		res[r.MarkingUnitSaleId] = markingReturnable{Stock: r.Stock, Over: r.Over}
+	}
+	if res == nil {
+		return nil, nil
+	}
+	for _, r := range rows {
+		if r.Kind != constants.SaleTypeReturn {
+			continue
+		}
+		l := res[r.MarkingUnitSaleId]
+		l.Stock = max(l.Stock-r.Stock, 0)
+		l.Over = max(l.Over-r.Over, 0)
+		res[r.MarkingUnitSaleId] = l
+	}
+
+	return res, nil
+}
+
+// unsellOverMarkingUnits: qoplanmagan (qoldiqdan olinmagan) donalar qaytdi — faqat sold_quantity kamayadi.
+func (s *Services) unsellOverMarkingUnits(ctx context.Context, tx *gorm.DB, id string, units int) error {
+	err := tx.WithContext(ctx).Exec(`
+	UPDATE marking_unit_sales
+	SET sold_quantity = GREATEST(sold_quantity - ?, 0), updated_at = NOW()
+	WHERE id = ?`, units, id).Error
+	if err != nil {
+		s.log.Errorf("could not return over-sold units of marking_unit_sale(%s): %v", id, err)
+		return domain.InternalServerError
 	}
 
 	return nil
@@ -622,6 +790,7 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	err := s.db.WithContext(ctx).Raw(`
 	SELECT
 		s.id AS sale_id,
+		ci.id AS cart_item_id,
 		s.sale_number,
 		s.sale_type,
 		COALESCE(s.online_status = ?, false) AS is_canceled,
@@ -648,9 +817,60 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 		return nil, domain.InternalServerError
 	}
 
+	// yangi savdolarda aniq donalar marking_unit_sale_moves dan; yozuvi yo'q (eski) savdolarda taxminiy taqsimlash
+	var moves []struct {
+		CartItemId string
+		Kind       string
+		Units      int
+	}
+	err = s.db.WithContext(ctx).Raw(`
+	SELECT cart_item_id, kind, SUM(units) AS units
+	FROM marking_unit_sale_moves
+	WHERE marking_unit_sale_id = ?
+	GROUP BY cart_item_id, kind`, res.Id).Scan(&moves).Error
+	if err != nil {
+		s.log.Errorf("could not get marking moves of marking(%s): %v", marking, err)
+		return nil, domain.InternalServerError
+	}
+	moved := make(map[string]int, len(moves))
+	for _, m := range moves {
+		moved[m.CartItemId+"/"+m.Kind] = m.Units
+	}
+
+	// yozuvi bor savdo qatori: bu markirovkaga dona tushmagan bo'lsa ham 0 (taxminiy emas)
+	cartItemIds := make([]string, 0, len(res.Sales))
+	for _, sale := range res.Sales {
+		cartItemIds = append(cartItemIds, sale.CartItemId)
+	}
+	recorded := map[string]bool{}
+	if len(cartItemIds) > 0 {
+		var keys []struct {
+			CartItemId string
+			Kind       string
+		}
+		err = s.db.WithContext(ctx).Raw(`
+		SELECT DISTINCT cart_item_id, kind FROM marking_unit_sale_moves WHERE cart_item_id IN ?`, cartItemIds).
+			Scan(&keys).Error
+		if err != nil {
+			s.log.Errorf("could not get marking moves of cart_items: %v", err)
+			return nil, domain.InternalServerError
+		}
+		for _, k := range keys {
+			recorded[k.CartItemId+"/"+k.Kind] = true
+		}
+	}
+
 	unitPerPack := max(res.UnitPerPack, 1)
 	for i := range res.Sales {
 		sale := &res.Sales[i]
+		kind := constants.SaleTypeSale
+		if sale.SaleType == constants.SaleTypeReturn {
+			kind = constants.SaleTypeReturn
+		}
+		if key := sale.CartItemId + "/" + kind; recorded[key] {
+			sale.UnitQuantity = moved[key]
+			continue
+		}
 		sale.UnitQuantity = markingShareOfUnits(sale.Markings, res.Marking, sale.UnitQuantity, unitPerPack)
 	}
 
@@ -660,8 +880,18 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 // markingShareOfUnits: savdo qatoridagi donalardan markirovkaga tushgani. Donalar markings
 // tartibida pachkalab taqsimlanadi (unit_per_pack=5, 13 dona -> 5, 5, 3); takrorlangan
 // markirovka ApplyMarkingUnitSale dagidek bir marta hisoblanadi.
+// Qatorda bitta markirovka bo'lsa hamma donalar unga tushadi, pachkadan ko'p bo'lsa ham: ortiqcha
+// sotilgan donalar ham uning sold_quantity siga yozilgan.
 func markingShareOfUnits(markings []string, marking string, unitQuantity, unitPerPack int) int {
 	seen := make(map[string]bool, len(markings))
+	for _, m := range markings {
+		seen[m] = true
+	}
+	if len(seen) == 1 && seen[marking] {
+		return max(unitQuantity, 0)
+	}
+
+	clear(seen)
 	for _, m := range markings {
 		if seen[m] {
 			continue
