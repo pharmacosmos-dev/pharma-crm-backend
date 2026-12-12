@@ -7,8 +7,8 @@ import (
 
 // EposReplacementParams: EPOS chekida almashtirilgan tovarlar hisoboti filtrlari.
 type EposReplacementParams struct {
-	StartDate  string `form:"start_date"`  // YYYY-MM-DD
-	EndDate    string `form:"end_date"`    // YYYY-MM-DD
+	StartDate  string `form:"start_date"`  // RFC3339 yoki YYYY-MM-DD
+	EndDate    string `form:"end_date"`    // RFC3339 yoki YYYY-MM-DD
 	StoreId    string `form:"store_id"`    // apteka
 	SellerId   string `form:"seller_id"`   // sotuvchi
 	Reason     string `form:"reason"`      // alishtirish sababi, masalan EPOS_SOLD

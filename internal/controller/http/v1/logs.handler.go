@@ -32,8 +32,8 @@ func (h *LogHandler) LogRoutes(r *gin.RouterGroup) {
 // @Tags         Logs
 // @Security     BearerAuth
 // @Produce      json
-// @Param        start_date   query  string  false  "Boshlanish sanasi (YYYY-MM-DD, Toshkent vaqti)"
-// @Param        end_date     query  string  false  "Tugash sanasi (YYYY-MM-DD, shu kun ham kiradi)"
+// @Param        start_date   query  string  false  "Boshlanish vaqti: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD (Toshkent sanasi)"
+// @Param        end_date     query  string  false  "Tugash vaqti: RFC3339 (shu soniya ham kiradi) yoki YYYY-MM-DD (shu kun ham kiradi)"
 // @Param        store_id     query  string  false  "Apteka ID"
 // @Param        seller_id    query  string  false  "Sotuvchi (employee) ID"
 // @Param        reason       query  string  false  "Alishtirish sababi, masalan EPOS_SOLD"

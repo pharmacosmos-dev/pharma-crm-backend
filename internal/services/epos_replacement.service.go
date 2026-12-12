@@ -22,28 +22,53 @@ const tashkentOffset = 5 * time.Hour
 
 const uuidPattern = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
 
+// parseEposReplacementTime: RFC3339 (2026-12-12T00:00:00+05:00) yoki YYYY-MM-DD (Toshkent sanasi).
+// Bo'sh qiymat — nol vaqt. dateOnly=true bo'lsa qiymat Toshkent kunining 00:00 i.
+func parseEposReplacementTime(value string) (t time.Time, dateOnly bool, err error) {
+	if value == "" {
+		return time.Time{}, false, nil
+	}
+	if t, err = time.Parse(time.RFC3339, value); err == nil {
+		return t, false, nil
+	}
+	if t, err = time.Parse(time.DateOnly, value); err == nil {
+		return t.Add(-tashkentOffset), true, nil
+	}
+	return time.Time{}, false, domain.InvalidTimeFormatError
+}
+
 // eposReplacementRows: filtrlangan qatorlar uchun CTE ("rows") va uning argumentlari.
 func (s *Services) eposReplacementRows(params *domain.EposReplacementParams) (string, []any, error) {
 	args := []any{eposResultLogMethod, eposRequestLogMethod}
 	dateWhere := ""
 
-	if params.StartDate != "" {
-		start, err := time.Parse(time.DateOnly, params.StartDate)
-		if err != nil {
-			return "", nil, domain.InvalidTimeFormatError
-		}
-		end := start
-		if params.EndDate != "" {
-			if end, err = time.Parse(time.DateOnly, params.EndDate); err != nil {
-				return "", nil, domain.InvalidTimeFormatError
-			}
-		}
-		// Toshkent sanasining 00:00 i — UTC da oldingi kun 19:00
-		dateWhere = " AND o.created_at >= ? AND o.created_at < ?"
-		args = append(args,
-			start.Add(-tashkentOffset).Format(time.DateTime),
-			end.AddDate(0, 0, 1).Add(-tashkentOffset).Format(time.DateTime),
-		)
+	start, startDateOnly, err := parseEposReplacementTime(params.StartDate)
+	if err != nil {
+		return "", nil, err
+	}
+	end, endDateOnly, err := parseEposReplacementTime(params.EndDate)
+	if err != nil {
+		return "", nil, err
+	}
+	// Eski xatti-harakat: faqat start_date (YYYY-MM-DD) berilsa — shu bir kun.
+	if end.IsZero() && startDateOnly {
+		end, endDateOnly = start, true
+	}
+	if endDateOnly {
+		// YYYY-MM-DD — shu kun ham kiradi (keyingi kun 00:00 gacha)
+		end = end.AddDate(0, 0, 1)
+	} else if !end.IsZero() {
+		// RFC3339 — ko'rsatilgan soniya ham kiradi (23:59:59.xxx)
+		end = end.Add(time.Second)
+	}
+	// o.created_at — UTC vaqti (zonasiz), shuning uchun chegaralar UTC da beriladi
+	if !start.IsZero() {
+		dateWhere += " AND o.created_at >= ?"
+		args = append(args, start.UTC().Format(time.DateTime))
+	}
+	if !end.IsZero() {
+		dateWhere += " AND o.created_at < ?"
+		args = append(args, end.UTC().Format(time.DateTime))
 	}
 
 	var where []string
