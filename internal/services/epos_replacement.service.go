@@ -216,6 +216,19 @@ func (s *Services) GetEposReplacements(ctx context.Context, params *domain.EposR
 	return res, &summary, nil
 }
 
+// eposAmountExpr: EPOS amount (1000 = 1 pochka) — son bo'lsa numeric, aks holda NULL.
+func eposAmountExpr(obj string) string {
+	return "CASE WHEN jsonb_typeof(" + obj + "->'amount') = 'number' THEN (" + obj + "->>'amount')::numeric END"
+}
+
+// eposPackUnitSelect: grp.amount_sum (EPOS amount yig'indisi) ni donaga o'girib (amount / 1000 * unit_per_pack),
+// butun pochka (pack_qty) va qoldiq dona (unit_qty) ga ajratadi. unit_per_pack 0/NULL bo'lsa 1 deb olinadi.
+func eposPackUnitSelect(upp string) string {
+	u := "COALESCE(NULLIF(" + upp + ", 0), 1)"
+	units := "ROUND(COALESCE(amount_sum, 0) * " + u + " / 1000)::bigint"
+	return units + " / " + u + " AS pack_qty, " + units + " % " + u + " AS unit_qty"
+}
+
 // GetEposReplacementNameCounts: Excel eksport uchun — filtrlangan natija bo'yicha
 // muammoli tovarlar (original.name: soni, cheklar soni, unit_per_pack) va o'rniga berilgan tovarlar (replacements[].name)
 // necha marta uchragani. Limit/offset qo'llanmaydi.
@@ -227,14 +240,20 @@ func (s *Services) GetEposReplacementNameCounts(ctx context.Context, params *dom
 
 	originals = []domain.EposReplacementNameCount{}
 	err = s.db.WithContext(ctx).Raw(cte+`
-	SELECT
-		COALESCE(NULLIF(f.it->'original'->>'name', ''), '-') AS name,
-		COUNT(*)                                            AS count,
-		COUNT(DISTINCT NULLIF(f.sale_id, ''))               AS sale_count,
-		MAX(p.unit_per_pack)                                AS unit_per_pack
-	FROM filtered f
-	LEFT JOIN products p ON p.id = CASE WHEN f.it->>'product_id' ~ '` + uuidPattern + `' THEN (f.it->>'product_id')::uuid END
-	GROUP BY 1
+	, grp AS (
+		SELECT
+			COALESCE(NULLIF(f.it->'original'->>'name', ''), '-') AS name,
+			COUNT(*)                                            AS count,
+			COUNT(DISTINCT NULLIF(f.sale_id, ''))               AS sale_count,
+			MAX(p.unit_per_pack)                                AS unit_per_pack,
+			MAX(p.material_code)                                AS material_code,
+			SUM(` + eposAmountExpr("f.it->'original'") + `)    AS amount_sum
+		FROM filtered f
+		LEFT JOIN products p ON p.id = CASE WHEN f.it->>'product_id' ~ '` + uuidPattern + `' THEN (f.it->>'product_id')::uuid END
+		GROUP BY 1
+	)
+	SELECT name, count, sale_count, unit_per_pack, material_code, ` + eposPackUnitSelect("unit_per_pack") + `
+	FROM grp
 	ORDER BY sale_count DESC, count DESC, name`, args...).Scan(&originals).Error
 	if err != nil {
 		s.log.Errorf("could not get epos replacement original counts: %v", err)
@@ -243,13 +262,30 @@ func (s *Services) GetEposReplacementNameCounts(ctx context.Context, params *dom
 
 	replacements = []domain.EposReplacementNameCount{}
 	err = s.db.WithContext(ctx).Raw(cte+`
-	SELECT COALESCE(NULLIF(r->>'name', ''), '-') AS name, COUNT(*) AS count
-	FROM filtered
-	CROSS JOIN LATERAL jsonb_array_elements(
-		CASE WHEN jsonb_typeof(it->'replacements') = 'array' THEN it->'replacements' ELSE '[]'::jsonb END
-	) r
-	GROUP BY 1
-	ORDER BY count DESC, name`, args...).Scan(&replacements).Error
+	, grp AS (
+		SELECT
+			COALESCE(NULLIF(r->>'name', ''), '-') AS name,
+			COUNT(*)                              AS count,
+			COUNT(DISTINCT NULLIF(sale_id, ''))   AS sale_count,
+			MAX(NULLIF(r->>'barcode', ''))        AS barcode,
+			SUM(` + eposAmountExpr("r") + `)     AS amount_sum
+		FROM filtered
+		CROSS JOIN LATERAL jsonb_array_elements(
+			CASE WHEN jsonb_typeof(it->'replacements') = 'array' THEN it->'replacements' ELSE '[]'::jsonb END
+		) r
+		GROUP BY 1
+	)
+	SELECT g.name, g.count, g.sale_count, p.unit_per_pack, p.material_code, ` + eposPackUnitSelect("p.unit_per_pack") + `
+	FROM grp g
+	LEFT JOIN products p ON p.id = COALESCE(
+		(SELECT p1.id FROM products p1
+			WHERE g.barcode IS NOT NULL AND p1.barcode = g.barcode AND p1.deleted_at IS NULL LIMIT 1),
+		(SELECT pb.product_id FROM product_barcodes pb
+			WHERE g.barcode IS NOT NULL AND pb.barcode = g.barcode LIMIT 1),
+		(SELECT p3.id FROM products p3
+			WHERE g.name <> '-' AND p3.name = g.name AND p3.deleted_at IS NULL LIMIT 1)
+	)
+	ORDER BY g.sale_count DESC, g.count DESC, g.name`, args...).Scan(&replacements).Error
 	if err != nil {
 		s.log.Errorf("could not get epos replacement replacement counts: %v", err)
 		return nil, nil, domain.InternalServerError

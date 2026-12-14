@@ -2,6 +2,7 @@ package v1
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
@@ -26,6 +27,19 @@ func (h *LogHandler) LogRoutes(r *gin.RouterGroup) {
 		logs.GET("/epos-replacements", h.EposReplacements)
 		logs.GET("/epos-replacements/export-excel", h.ExportEposReplacements)
 	}
+}
+
+// eposPackUnitText: jami miqdor bitta matnda — "10up(7/10)": 10 pochka va 10 donali pochkadan 7 dona.
+// Qoldiq dona bo'lmasa faqat "10up". unit_per_pack noma'lum bo'lsa 1 deb olinadi (service bilan bir xil).
+func eposPackUnitText(r domain.EposReplacementNameCount) string {
+	upp := 1
+	if r.UnitPerPack != nil && *r.UnitPerPack > 0 {
+		upp = *r.UnitPerPack
+	}
+	if r.UnitQty == 0 {
+		return fmt.Sprintf("%dup", r.PackQty)
+	}
+	return fmt.Sprintf("%dup(%d/%d)", r.PackQty, r.UnitQty, upp)
 }
 
 // ExportEposReplacements godoc
@@ -67,24 +81,35 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 
 	originalRows := make([][]any, 0, len(originals))
 	for _, r := range originals {
-		var upp any
+		var upp, materialCode any
 		if r.UnitPerPack != nil {
 			upp = *r.UnitPerPack
 		}
-		originalRows = append(originalRows, []any{r.Name, upp, r.SaleCount, r.Count})
+		if r.MaterialCode != nil {
+			materialCode = *r.MaterialCode
+		}
+		originalRows = append(originalRows, []any{materialCode, r.Name, upp, r.SaleCount, r.Count, eposPackUnitText(r)})
 	}
 	replacementRows := make([][]any, 0, len(replacements))
 	for _, r := range replacements {
-		replacementRows = append(replacementRows, []any{r.Name, r.Count})
+		var upp, materialCode any
+		if r.UnitPerPack != nil {
+			upp = *r.UnitPerPack
+		}
+		if r.MaterialCode != nil {
+			materialCode = *r.MaterialCode
+		}
+		replacementRows = append(replacementRows, []any{materialCode, r.Name, upp, r.SaleCount, r.Count, eposPackUnitText(r)})
 	}
 
 	sheets := []struct {
 		name    string
 		headers []string
+		widths  []float64
 		rows    [][]any
 	}{
-		{"Muammoli tovarlar", []string{"Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Muammo soni"}, originalRows},
-		{"O'rniga berilgan", []string{"Tovar nomi", "Qo'llanilgan soni"}, replacementRows},
+		{"Muammoli tovarlar", []string{"Material kod", "Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Muammo soni", "Jami (pochka/dona)"}, []float64{16, 60, 18, 18, 18, 20}, originalRows},
+		{"O'rniga berilgan", []string{"Material kod", "Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Qo'llanilgan soni", "Jami (pochka/dona)"}, []float64{16, 60, 18, 18, 18, 20}, replacementRows},
 	}
 	for i, sh := range sheets {
 		if i == 0 {
@@ -99,8 +124,10 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 			handleServiceResponse(c, nil, domain.InternalServerError)
 			return
 		}
-		_ = f.SetColWidth(sh.name, "A", "A", 60)
-		_ = f.SetColWidth(sh.name, "B", "D", 18)
+		for k, w := range sh.widths {
+			col, _ := excelize.ColumnNumberToName(k + 1)
+			_ = f.SetColWidth(sh.name, col, col, w)
+		}
 		for j, r := range sh.rows {
 			cell, _ := excelize.CoordinatesToCellName(1, j+2)
 			_ = f.SetSheetRow(sh.name, cell, &r)

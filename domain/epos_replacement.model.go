@@ -47,10 +47,13 @@ type EposReplacement struct {
 
 // EposReplacementNameCount: tovar nomi bo'yicha necha marta uchragani (Excel eksport uchun).
 type EposReplacementNameCount struct {
-	Name        string `gorm:"column:name" json:"name"`
-	Count       int64  `gorm:"column:count" json:"count"`
-	SaleCount   int64  `gorm:"column:sale_count" json:"sale_count"`       // cheklar (savdolar) soni — faqat muammoli tovarlar uchun
-	UnitPerPack *int   `gorm:"column:unit_per_pack" json:"unit_per_pack"` // products.unit_per_pack — faqat muammoli tovarlar uchun
+	Name         string `gorm:"column:name" json:"name"`
+	Count        int64  `gorm:"column:count" json:"count"`
+	SaleCount    int64  `gorm:"column:sale_count" json:"sale_count"`       // cheklar (savdolar) soni
+	UnitPerPack  *int   `gorm:"column:unit_per_pack" json:"unit_per_pack"` // products.unit_per_pack
+	MaterialCode *int   `gorm:"column:material_code" json:"material_code"` // products.material_code
+	PackQty      int64  `gorm:"column:pack_qty" json:"pack_qty"`           // jami: butun pochkalar (amount / 1000)
+	UnitQty      int64  `gorm:"column:unit_qty" json:"unit_qty"`           // jami: pochkaga to'lmagan donalar
 }
 
 // EposReplacementReasonCount: sabab bo'yicha soni.
