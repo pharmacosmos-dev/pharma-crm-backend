@@ -1121,16 +1121,39 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 	pdf.SetFont("DejaVu", "", 10)
 	pdf.CellFormat(0, 6, "Создал: "+transferEmployeeName(transfer.CreatedBy, "—"), "", 1, "L", false, 0, "")
 
-	pdf.SetFont("DejaVu", "B", 10)
-	pdf.Ln(6)
-	pdf.CellFormat(100, 7, "Руководитель предприятия: _______________", "", 0, "L", false, 0, "")
-	pdf.CellFormat(100, 7, "Получил: "+transferEmployeeName(transfer.AcceptedBy, "_______________"), "", 1, "L", false, 0, "")
-	pdf.CellFormat(100, 7, "Гл. бухгалтер: _______________", "", 0, "L", false, 0, "")
 	// role_type'i bo'sh yoki avtozakaz menejeri bo'lgan xodim ismi chiqmaydi
 	releasedBy := "_______________"
 	if roleType := strings.ToLower(strings.TrimSpace(transfer.UpdatedBy.Value.RoleType)); roleType != "" && roleType != domain.RoleTypeAutoOrderManager {
 		releasedBy = transferEmployeeName(transfer.UpdatedBy, releasedBy)
 	}
+	acceptedBy := transferEmployeeName(transfer.AcceptedBy, "_______________")
+
+	pdf.SetFont("DejaVu", "B", 10)
+	pdf.Ln(6)
+	// Chapda — jo'natuvchi apteka va jo'natgan xodim, o'ngda — qabul qiluvchi apteka va qabul qilgan xodim.
+	// Uzun apteka nomi keyingi qatorga o'tadi (ustunlar bir-biriga kirmasin).
+	for _, pair := range [][2]string{
+		{"Отправитель: " + transfer.FromStore.Value.Name, "Получатель: " + transfer.ToStore.Value.Name},
+		{"Отпустил: " + releasedBy, "Принял: " + acceptedBy},
+	} {
+		left, right := splitText(pdf, pair[0], 95, 10), splitText(pdf, pair[1], 95, 10)
+		pdf.SetFont("DejaVu", "B", 10) // splitText shriftni oddiyga o'zgartiradi
+		for i := 0; i < len(left) || i < len(right); i++ {
+			var l, r string
+			if i < len(left) {
+				l = left[i]
+			}
+			if i < len(right) {
+				r = right[i]
+			}
+			pdf.CellFormat(100, 7, l, "", 0, "L", false, 0, "")
+			pdf.CellFormat(100, 7, r, "", 1, "L", false, 0, "")
+		}
+	}
+	pdf.Ln(3)
+	pdf.CellFormat(100, 7, "Руководитель предприятия: _______________", "", 0, "L", false, 0, "")
+	pdf.CellFormat(100, 7, "Получил: "+acceptedBy, "", 1, "L", false, 0, "")
+	pdf.CellFormat(100, 7, "Гл. бухгалтер: _______________", "", 0, "L", false, 0, "")
 	pdf.CellFormat(100, 7, "Товар отпустил: "+releasedBy, "", 1, "L", false, 0, "")
 
 	savePdfToUploads(c, pdf, *h.log, "Nakladnoy_"+transfer.PublicId)
