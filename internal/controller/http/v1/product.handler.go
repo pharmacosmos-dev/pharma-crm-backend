@@ -5081,5 +5081,10 @@ func (h *ProductHandler) GetMarkingInfo(c *gin.Context) {
 		h.log.Warnf("could not get xtrace info for marking(%s): %v", marking, err)
 	}
 
+	// withdrawal_date ga mos savdo; xatosi so'rovni yiqitmaydi
+	if err = h.service.FillMarkingWithdrawalSales(ctx, res); err != nil {
+		h.log.Warnf("could not get withdrawal sales for marking(%s): %v", marking, err)
+	}
+
 	handleResponse(c, OK, res)
 }

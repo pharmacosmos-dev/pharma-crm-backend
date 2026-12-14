@@ -52,6 +52,19 @@ type MarkingInfo struct {
 	MarkingUnitSale
 	Sales  []MarkingInfoSale `gorm:"-" json:"sales"`
 	Xtrace *XtraceInfo       `gorm:"-" json:"xtrace"` // Asl Belgisi; xTrace javob bermasa null
+	WithdrawalMatched *bool `gorm:"-" json:"withdrawal_matched"`
+	WithdrawalSales []MarkingWithdrawalSale `gorm:"-" json:"withdrawal_sales"`
+}
+
+// MarkingWithdrawalSale: withdrawal_date ga chek vaqti to'g'ri kelgan savdo.
+// CheckTime — chek vaqti (UTC): check_url dagi c= (soliq vaqti), bo'lmasa completed_at, bo'lmasa updated_at.
+// DiffSeconds — CheckTime - withdrawal_date (soniya).
+type MarkingWithdrawalSale struct {
+	MarkingInfoSale
+	Stage       int       `gorm:"column:stage" json:"stage"`
+	PaymentType *string   `gorm:"column:payment_type" json:"payment_type"`
+	CheckTime   time.Time `gorm:"column:check_time" json:"check_time"`
+	DiffSeconds int64     `gorm:"column:diff_seconds" json:"diff_seconds"`
 }
 
 // MarkingInfoSale: markirovka qatnashgan yakunlangan savdo (stage 9) yoki vozvrat

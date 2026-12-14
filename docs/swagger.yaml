@@ -1550,6 +1550,12 @@ definitions:
         type: integer
       updated_at:
         type: string
+      withdrawal_matched:
+        type: boolean
+      withdrawal_sales:
+        items:
+          $ref: '#/definitions/domain.MarkingWithdrawalSale'
+        type: array
       xtrace:
         allOf:
         - $ref: '#/definitions/domain.XtraceInfo'
@@ -1590,6 +1596,39 @@ definitions:
       sold_quantity:
         type: integer
       stock_quantity:
+        type: integer
+    type: object
+  domain.MarkingWithdrawalSale:
+    properties:
+      check_time:
+        type: string
+      completed_at:
+        type: string
+      diff_seconds:
+        type: integer
+      employee_id:
+        type: string
+      employee_name:
+        type: string
+      is_canceled:
+        type: boolean
+      marking_count:
+        type: integer
+      payment_type:
+        type: string
+      sale_id:
+        type: string
+      sale_number:
+        type: integer
+      sale_type:
+        type: string
+      stage:
+        type: integer
+      store_id:
+        type: string
+      store_name:
+        type: string
+      unit_quantity:
         type: integer
     type: object
   domain.MinMaxProductRequest:

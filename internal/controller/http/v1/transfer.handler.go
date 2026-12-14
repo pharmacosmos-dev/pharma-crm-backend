@@ -1130,8 +1130,7 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 
 	pdf.SetFont("DejaVu", "B", 10)
 	pdf.Ln(6)
-	// Chapda — jo'natuvchi apteka va jo'natgan xodim, o'ngda — qabul qiluvchi apteka va qabul qilgan xodim.
-	// Uzun apteka nomi keyingi qatorga o'tadi (ustunlar bir-biriga kirmasin).
+	
 	for _, pair := range [][2]string{
 		{transfer.FromStore.Value.Name, transfer.ToStore.Value.Name},
 		{"Отпустил: " + releasedBy, "Принял: " + acceptedBy},

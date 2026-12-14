@@ -41793,6 +41793,15 @@ const docTemplate = `{
                 "updated_at": {
                     "type": "string"
                 },
+                "withdrawal_matched": {
+                    "type": "boolean"
+                },
+                "withdrawal_sales": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.MarkingWithdrawalSale"
+                    }
+                },
                 "xtrace": {
                     "description": "Asl Belgisi; xTrace javob bermasa null",
                     "allOf": [
@@ -41855,6 +41864,56 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "stock_quantity": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.MarkingWithdrawalSale": {
+            "type": "object",
+            "properties": {
+                "check_time": {
+                    "type": "string"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "diff_seconds": {
+                    "type": "integer"
+                },
+                "employee_id": {
+                    "type": "string"
+                },
+                "employee_name": {
+                    "type": "string"
+                },
+                "is_canceled": {
+                    "type": "boolean"
+                },
+                "marking_count": {
+                    "type": "integer"
+                },
+                "payment_type": {
+                    "type": "string"
+                },
+                "sale_id": {
+                    "type": "string"
+                },
+                "sale_number": {
+                    "type": "integer"
+                },
+                "sale_type": {
+                    "type": "string"
+                },
+                "stage": {
+                    "type": "integer"
+                },
+                "store_id": {
+                    "type": "string"
+                },
+                "store_name": {
+                    "type": "string"
+                },
+                "unit_quantity": {
                     "type": "integer"
                 }
             }

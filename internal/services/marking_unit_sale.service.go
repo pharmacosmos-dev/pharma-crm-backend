@@ -877,6 +877,100 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	return &res, nil
 }
 
+// markingWithdrawalWindow: withdrawal_date va chek vaqti orasidagi ruxsat etilgan farq
+const markingWithdrawalWindow = 2 * time.Minute
+
+// check_url dagi soliq vaqti: ...&c=20261212160218 (Toshkent vaqti). Parametr sifatida beriladi —
+// gorm so'rov matnidagi "?" ni placeholder deb o'qiydi.
+const checkUrlTimePattern = `[?&]c=([0-9]{14})`
+
+// FillMarkingWithdrawalSales: markirovka Asl Belgisi da chiqarilgan (WITHDRAWN) bo'lsa, withdrawal_date ga
+// chek vaqti ±2 daqiqada to'g'ri kelgan savdolarni topadi. sales dagi savdolardan biri mos kelsa —
+// withdrawal_matched=true va withdrawal_sales bo'sh; aks holda mos kelgan boshqa savdolar (stage 4-9,
+// sale_type SALE) withdrawal_sales ga yoziladi. res.Xtrace oldin to'ldirilgan bo'lishi kerak.
+func (s *Services) FillMarkingWithdrawalSales(ctx context.Context, res *domain.MarkingInfo) error {
+	res.WithdrawalSales = []domain.MarkingWithdrawalSale{}
+	if res.Xtrace == nil || res.Xtrace.Status != "WITHDRAWN" || res.Xtrace.WithdrawalDate == "" {
+		return nil
+	}
+	withdrawnAt, err := time.Parse(time.RFC3339, res.Xtrace.WithdrawalDate)
+	if err != nil {
+		s.log.Warnf("could not parse xtrace withdrawal_date(%s): %v", res.Xtrace.WithdrawalDate, err)
+		return nil
+	}
+	// sales jadvalidagi vaqtlar — UTC (zonasiz), shuning uchun parametr ham UTC matn sifatida
+	withdrawnAtUTC := withdrawnAt.UTC().Format(time.DateTime)
+	from := withdrawnAt.UTC().Add(-markingWithdrawalWindow).Format(time.DateTime)
+	to := withdrawnAt.UTC().Add(markingWithdrawalWindow).Format(time.DateTime)
+
+	var rows []domain.MarkingWithdrawalSale
+	err = s.db.WithContext(ctx).Raw(`
+	WITH c AS (
+		SELECT
+			s.id AS sale_id,
+			ci.id AS cart_item_id,
+			s.sale_number,
+			s.sale_type,
+			s.stage,
+			s.payment_type,
+			COALESCE(s.online_status = ?, false) AS is_canceled,
+			ci.unit_quantity,
+			cardinality(ci.markings) AS marking_count,
+			ci.markings,
+			s.store_id,
+			st.name AS store_name,
+			s.employee_id,
+			e.full_name AS employee_name,
+			s.completed_at,
+			COALESCE(
+				to_timestamp(substring(s.check_url from ?), 'YYYYMMDDHH24MISS')::timestamp - interval '5 hours',
+				s.completed_at,
+				s.updated_at
+			) AS check_time
+		FROM cart_items ci
+		JOIN sales s ON s.id = ci.sale_id
+		LEFT JOIN stores st ON st.id = s.store_id
+		LEFT JOIN employees e ON e.id = s.employee_id
+		WHERE ci.markings @> ARRAY[?]::text[]
+			AND s.stage BETWEEN ? AND ?
+			AND s.sale_type = ?
+	)
+	SELECT c.*, round(extract(epoch FROM c.check_time - ?::timestamp))::bigint AS diff_seconds
+	FROM c
+	WHERE c.check_time BETWEEN ?::timestamp AND ?::timestamp
+	ORDER BY abs(extract(epoch FROM c.check_time - ?::timestamp)), c.sale_number`,
+		constants.SaleOnlineStageCanceled, checkUrlTimePattern, res.Marking,
+		constants.SaleStageOfdWaiting, constants.SaleStageFinished, constants.SaleTypeSale,
+		withdrawnAtUTC, from, to, withdrawnAtUTC).Scan(&rows).Error
+	if err != nil {
+		s.log.Errorf("could not get withdrawal sales of marking(%s): %v", res.Marking, err)
+		return domain.InternalServerError
+	}
+
+	// biror savdo (sales dagi yoki boshqa) mos kelsa — true
+	matched := len(rows) > 0
+	res.WithdrawalMatched = &matched
+
+	known := make(map[string]bool, len(res.Sales))
+	for _, sale := range res.Sales {
+		known[sale.SaleId] = true
+	}
+	for _, row := range rows {
+		if known[row.SaleId] {
+			return nil // sales dagi savdo bilan chiqqan — muammo yo'q
+		}
+	}
+
+	unitPerPack := max(res.UnitPerPack, 1)
+	for i := range rows {
+		rows[i].UnitQuantity = markingShareOfUnits(rows[i].Markings, res.Marking, rows[i].UnitQuantity, unitPerPack)
+	}
+	if len(rows) > 0 {
+		res.WithdrawalSales = rows
+	}
+	return nil
+}
+
 // markingShareOfUnits: savdo qatoridagi donalardan markirovkaga tushgani. Donalar markings
 // tartibida pachkalab taqsimlanadi (unit_per_pack=5, 13 dona -> 5, 5, 3); takrorlangan
 // markirovka ApplyMarkingUnitSale dagidek bir marta hisoblanadi.
