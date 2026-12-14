@@ -1133,7 +1133,7 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 	// Chapda — jo'natuvchi apteka va jo'natgan xodim, o'ngda — qabul qiluvchi apteka va qabul qilgan xodim.
 	// Uzun apteka nomi keyingi qatorga o'tadi (ustunlar bir-biriga kirmasin).
 	for _, pair := range [][2]string{
-		{"Отправитель: " + transfer.FromStore.Value.Name, "Получатель: " + transfer.ToStore.Value.Name},
+		{transfer.FromStore.Value.Name, transfer.ToStore.Value.Name},
 		{"Отпустил: " + releasedBy, "Принял: " + acceptedBy},
 	} {
 		left, right := splitText(pdf, pair[0], 95, 10), splitText(pdf, pair[1], 95, 10)
@@ -1151,10 +1151,8 @@ func (h *TransferHandler) ExportTransferNakladnoyPDF(c *gin.Context) {
 		}
 	}
 	pdf.Ln(3)
-	pdf.CellFormat(100, 7, "Руководитель предприятия: _______________", "", 0, "L", false, 0, "")
-	pdf.CellFormat(100, 7, "Получил: "+acceptedBy, "", 1, "L", false, 0, "")
-	pdf.CellFormat(100, 7, "Гл. бухгалтер: _______________", "", 0, "L", false, 0, "")
-	pdf.CellFormat(100, 7, "Товар отпустил: "+releasedBy, "", 1, "L", false, 0, "")
+	pdf.CellFormat(100, 7, "Руководитель предприятия: _______________", "", 1, "L", false, 0, "")
+	pdf.CellFormat(100, 7, "Гл. бухгалтер: _______________", "", 1, "L", false, 0, "")
 
 	savePdfToUploads(c, pdf, *h.log, "Nakladnoy_"+transfer.PublicId)
 }
