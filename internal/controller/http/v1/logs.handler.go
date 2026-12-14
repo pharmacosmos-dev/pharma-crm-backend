@@ -29,17 +29,17 @@ func (h *LogHandler) LogRoutes(r *gin.RouterGroup) {
 	}
 }
 
-// eposPackUnitText: jami miqdor bitta matnda — "10up(7/10)": 10 pochka va 10 donali pochkadan 7 dona.
-// Qoldiq dona bo'lmasa faqat "10up". unit_per_pack noma'lum bo'lsa 1 deb olinadi (service bilan bir xil).
-func eposPackUnitText(r domain.EposReplacementNameCount) string {
+// eposPackUnitText: jami miqdor bitta matnda — "10(7/10)": 10 pochka va 10 donali pochkadan 7 dona.
+// Qoldiq dona bo'lmasa faqat 10 (son). unit_per_pack noma'lum bo'lsa 1 deb olinadi (service bilan bir xil).
+func eposPackUnitText(r domain.EposReplacementNameCount) any {
 	upp := 1
 	if r.UnitPerPack != nil && *r.UnitPerPack > 0 {
 		upp = *r.UnitPerPack
 	}
 	if r.UnitQty == 0 {
-		return fmt.Sprintf("%dup", r.PackQty)
+		return r.PackQty
 	}
-	return fmt.Sprintf("%dup(%d/%d)", r.PackQty, r.UnitQty, upp)
+	return fmt.Sprintf("%d(%d/%d)", r.PackQty, r.UnitQty, upp)
 }
 
 // ExportEposReplacements godoc
@@ -88,7 +88,7 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 		if r.MaterialCode != nil {
 			materialCode = *r.MaterialCode
 		}
-		originalRows = append(originalRows, []any{materialCode, r.Name, upp, r.SaleCount, r.Count, eposPackUnitText(r)})
+		originalRows = append(originalRows, []any{materialCode, r.Name, upp, r.SaleCount, eposPackUnitText(r)})
 	}
 	replacementRows := make([][]any, 0, len(replacements))
 	for _, r := range replacements {
@@ -99,7 +99,7 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 		if r.MaterialCode != nil {
 			materialCode = *r.MaterialCode
 		}
-		replacementRows = append(replacementRows, []any{materialCode, r.Name, upp, r.SaleCount, r.Count, eposPackUnitText(r)})
+		replacementRows = append(replacementRows, []any{materialCode, r.Name, upp, r.SaleCount, eposPackUnitText(r)})
 	}
 
 	sheets := []struct {
@@ -108,8 +108,8 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 		widths  []float64
 		rows    [][]any
 	}{
-		{"Muammoli tovarlar", []string{"Material kod", "Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Muammo soni", "Jami (pochka/dona)"}, []float64{16, 60, 18, 18, 18, 20}, originalRows},
-		{"O'rniga berilgan", []string{"Material kod", "Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Qo'llanilgan soni", "Jami (pochka/dona)"}, []float64{16, 60, 18, 18, 18, 20}, replacementRows},
+		{"Muammoli tovarlar", []string{"Material kod", "Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Muammo soni (pochka/dona)"}, []float64{16, 60, 18, 18, 24}, originalRows},
+		{"O'rniga berilgan", []string{"Material kod", "Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Qo'llanilgan soni (pochka/dona)"}, []float64{16, 60, 18, 18, 24}, replacementRows},
 	}
 	for i, sh := range sheets {
 		if i == 0 {
