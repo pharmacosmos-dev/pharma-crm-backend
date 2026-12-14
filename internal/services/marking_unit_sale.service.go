@@ -105,14 +105,31 @@ func (s *Services) GetCartItemMarkingStock(ctx context.Context, cartItemId, mark
 			ELSE COALESCE(mus.stock_quantity = 0, false) END AS is_blocked,
 		COALESCE(mus.sold_quantity, 0) AS sold_quantity,
 		COALESCE(mus.stock_quantity, GREATEST(p.unit_per_pack, 1)) AS stock_quantity,
-		CASE WHEN st.ofd_type = ? THEN COALESCE(mus.extra_quantity, 0) ELSE 0 END AS extra_quantity
+		CASE WHEN st.ofd_type = ? THEN COALESCE(mus.extra_quantity, 0) ELSE 0 END AS extra_quantity,
+		-- GetMarkingInfo dagi savdolar (faqat SALE, stage 9), qisqa ko'rinishda. completed_at — UTC (zonasiz),
+		-- mus.created_at — timestamptz: UTC ga o'giriladi; 1 daqiqa — app va DB soatlari farqi uchun.
+		COALESCE((
+			SELECT jsonb_agg(jsonb_build_object(
+				'sale_number', s2.sale_number,
+				'completed_at', to_char(s2.completed_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), -- UTC, boshqa javoblardagidek Z bilan
+				'employee_name', e2.full_name
+			) ORDER BY s2.completed_at DESC)
+			FROM cart_items ci2
+			JOIN sales s2 ON s2.id = ci2.sale_id
+			LEFT JOIN employees e2 ON e2.id = s2.employee_id
+			WHERE mus.id IS NOT NULL
+				AND ci2.markings @> ARRAY[mus.marking]::text[]
+				AND s2.stage = ? AND s2.sale_type = ?
+				AND s2.completed_at >= (mus.created_at AT TIME ZONE 'UTC') - interval '1 minute'
+		), '[]'::jsonb) AS sales
 	FROM cart_items ci
 	JOIN sales s ON s.id = ci.sale_id
 	LEFT JOIN stores st ON st.id = s.store_id
 	JOIN store_products sp ON sp.id = ci.store_product_id
 	JOIN products p ON p.id = sp.product_id
 	LEFT JOIN marking_unit_sales mus ON mus.marking = ?
-	WHERE ci.id = ?`, constants.OfdTypeNewEpos, constants.OfdTypeNewEpos, marking, cartItemId).Scan(&res)
+	WHERE ci.id = ?`, constants.OfdTypeNewEpos, constants.OfdTypeNewEpos,
+		constants.SaleStageFinished, constants.SaleTypeSale, marking, cartItemId).Scan(&res)
 	if result.Error != nil {
 		s.log.Errorf("could not get marking stock of cart_item(%s): %v", cartItemId, result.Error)
 		return nil, domain.InternalServerError
@@ -913,6 +930,16 @@ func (s *Services) FillMarkingWithdrawalSales(ctx context.Context, res *domain.M
 			s.sale_type,
 			s.stage,
 			s.payment_type,
+			-- 0 dan katta to'lov summalari (bitta chekda bir nechta bo'lishi mumkin)
+			COALESCE((
+				SELECT jsonb_agg(jsonb_build_object('type', pt.type, 'amount', pt.amount) ORDER BY pt.ord)
+				FROM (VALUES
+					(1, 'cash', s.cash), (2, 'click', s.click), (3, 'humo', s.humo), (4, 'uzcard', s.uzcard),
+					(5, 'payme', s.payme), (6, 'alif', s.alif), (7, 'uzum', s.uzum), (8, 'uzum_tez_kor', s.uzum_tez_kor),
+					(9, 'noor', s.noor), (10, 'unified_qr', s.unified_qr), (11, 'loyalty_card', s.loyalty_card)
+				) AS pt(ord, type, amount)
+				WHERE pt.amount > 0
+			), '[]'::jsonb) AS payment_types,
 			COALESCE(s.online_status = ?, false) AS is_canceled,
 			ci.unit_quantity,
 			cardinality(ci.markings) AS marking_count,

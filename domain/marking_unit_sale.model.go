@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/pharma-crm-backend/pkg/utils"
@@ -30,6 +31,9 @@ type MarkingStock struct {
 	SoldQuantity  int  `gorm:"column:sold_quantity" json:"sold_quantity"`
 	StockQuantity int  `gorm:"column:stock_quantity" json:"stock_quantity"`
 	ExtraQuantity int  `gorm:"column:extra_quantity" json:"extra_quantity"` // qoldiqdan tashqari yana sotish imkoniyati (dona)
+	// Sales: shu markirovka sotilgan yakunlangan savdolar (qisqa, yangisi birinchi):
+	// [{"sale_number":16112505,"completed_at":"2026-12-13T17:29:44.014825Z","employee_name":"ASRORBEK OLIMOV"}]
+	Sales json.RawMessage `gorm:"column:sales" json:"sales" swaggertype:"array,object"`
 }
 
 // CartItemMarkingResponse: cart_item'ga qo'shilgan markirovka holati.
@@ -50,10 +54,10 @@ type MarkingUnitSaleQueryParams struct {
 // MarkingInfo: bitta markirovka bo'yicha to'liq ma'lumot va savdolar tarixi.
 type MarkingInfo struct {
 	MarkingUnitSale
-	Sales  []MarkingInfoSale `gorm:"-" json:"sales"`
-	Xtrace *XtraceInfo       `gorm:"-" json:"xtrace"` // Asl Belgisi; xTrace javob bermasa null
-	WithdrawalMatched *bool `gorm:"-" json:"withdrawal_matched"`
-	WithdrawalSales []MarkingWithdrawalSale `gorm:"-" json:"withdrawal_sales"`
+	Sales             []MarkingInfoSale       `gorm:"-" json:"sales"`
+	Xtrace            *XtraceInfo             `gorm:"-" json:"xtrace"` // Asl Belgisi; xTrace javob bermasa null
+	WithdrawalMatched *bool                   `gorm:"-" json:"withdrawal_matched"`
+	WithdrawalSales   []MarkingWithdrawalSale `gorm:"-" json:"withdrawal_sales"`
 }
 
 // MarkingWithdrawalSale: withdrawal_date ga chek vaqti to'g'ri kelgan savdo.
@@ -61,10 +65,12 @@ type MarkingInfo struct {
 // DiffSeconds — CheckTime - withdrawal_date (soniya).
 type MarkingWithdrawalSale struct {
 	MarkingInfoSale
-	Stage       int       `gorm:"column:stage" json:"stage"`
-	PaymentType *string   `gorm:"column:payment_type" json:"payment_type"`
-	CheckTime   time.Time `gorm:"column:check_time" json:"check_time"`
-	DiffSeconds int64     `gorm:"column:diff_seconds" json:"diff_seconds"`
+	Stage       int     `gorm:"column:stage" json:"stage"`
+	PaymentType *string `gorm:"column:payment_type" json:"payment_type"`
+	// PaymentTypes: savdodagi 0 dan katta to'lov summalari — [{"type":"cash","amount":539600}, ...]
+	PaymentTypes json.RawMessage `gorm:"column:payment_types" json:"payment_types" swaggertype:"array,object"`
+	CheckTime    time.Time       `gorm:"column:check_time" json:"check_time"`
+	DiffSeconds  int64           `gorm:"column:diff_seconds" json:"diff_seconds"`
 }
 
 // MarkingInfoSale: markirovka qatnashgan yakunlangan savdo (stage 9) yoki vozvrat
