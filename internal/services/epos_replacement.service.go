@@ -217,7 +217,7 @@ func (s *Services) GetEposReplacements(ctx context.Context, params *domain.EposR
 }
 
 // GetEposReplacementNameCounts: Excel eksport uchun — filtrlangan natija bo'yicha
-// muammoli tovarlar (original.name) va o'rniga berilgan tovarlar (replacements[].name)
+// muammoli tovarlar (original.name: soni, cheklar soni, unit_per_pack) va o'rniga berilgan tovarlar (replacements[].name)
 // necha marta uchragani. Limit/offset qo'llanmaydi.
 func (s *Services) GetEposReplacementNameCounts(ctx context.Context, params *domain.EposReplacementParams) (originals, replacements []domain.EposReplacementNameCount, err error) {
 	cte, args, err := s.eposReplacementRows(params)
@@ -227,10 +227,15 @@ func (s *Services) GetEposReplacementNameCounts(ctx context.Context, params *dom
 
 	originals = []domain.EposReplacementNameCount{}
 	err = s.db.WithContext(ctx).Raw(cte+`
-	SELECT COALESCE(NULLIF(it->'original'->>'name', ''), '-') AS name, COUNT(*) AS count
-	FROM filtered
+	SELECT
+		COALESCE(NULLIF(f.it->'original'->>'name', ''), '-') AS name,
+		COUNT(*)                                            AS count,
+		COUNT(DISTINCT NULLIF(f.sale_id, ''))               AS sale_count,
+		MAX(p.unit_per_pack)                                AS unit_per_pack
+	FROM filtered f
+	LEFT JOIN products p ON p.id = CASE WHEN f.it->>'product_id' ~ '` + uuidPattern + `' THEN (f.it->>'product_id')::uuid END
 	GROUP BY 1
-	ORDER BY count DESC, name`, args...).Scan(&originals).Error
+	ORDER BY sale_count DESC, count DESC, name`, args...).Scan(&originals).Error
 	if err != nil {
 		s.log.Errorf("could not get epos replacement original counts: %v", err)
 		return nil, nil, domain.InternalServerError

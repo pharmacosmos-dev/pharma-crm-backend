@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/xuri/excelize/v2"
@@ -66,13 +65,26 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 	f := excelize.NewFile()
 	defer f.Close()
 
+	originalRows := make([][]any, 0, len(originals))
+	for _, r := range originals {
+		var upp any
+		if r.UnitPerPack != nil {
+			upp = *r.UnitPerPack
+		}
+		originalRows = append(originalRows, []any{r.Name, upp, r.SaleCount, r.Count})
+	}
+	replacementRows := make([][]any, 0, len(replacements))
+	for _, r := range replacements {
+		replacementRows = append(replacementRows, []any{r.Name, r.Count})
+	}
+
 	sheets := []struct {
 		name    string
 		headers []string
-		rows    []domain.EposReplacementNameCount
+		rows    [][]any
 	}{
-		{"Muammoli tovarlar", []string{"Tovar nomi", "Muammo soni"}, originals},
-		{"O'rniga berilgan", []string{"Tovar nomi", "Qo'llanilgan soni"}, replacements},
+		{"Muammoli tovarlar", []string{"Tovar nomi", "Pochkadagi dona (unit_per_pack)", "Cheklar soni", "Muammo soni"}, originalRows},
+		{"O'rniga berilgan", []string{"Tovar nomi", "Qo'llanilgan soni"}, replacementRows},
 	}
 	for i, sh := range sheets {
 		if i == 0 {
@@ -88,11 +100,10 @@ func (h *LogHandler) ExportEposReplacements(c *gin.Context) {
 			return
 		}
 		_ = f.SetColWidth(sh.name, "A", "A", 60)
-		_ = f.SetColWidth(sh.name, "B", "B", 18)
+		_ = f.SetColWidth(sh.name, "B", "D", 18)
 		for j, r := range sh.rows {
-			row := strconv.Itoa(j + 2)
-			_ = f.SetCellValue(sh.name, "A"+row, r.Name)
-			_ = f.SetCellValue(sh.name, "B"+row, r.Count)
+			cell, _ := excelize.CoordinatesToCellName(1, j+2)
+			_ = f.SetSheetRow(sh.name, cell, &r)
 		}
 	}
 
