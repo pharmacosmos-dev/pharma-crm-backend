@@ -54,6 +54,9 @@ type MarkingUnitSaleQueryParams struct {
 // MarkingInfo: bitta markirovka bo'yicha to'liq ma'lumot va savdolar tarixi.
 type MarkingInfo struct {
 	MarkingUnitSale
+	// MarkingVariants: bazadagi shu 31 belgili kodga ega barcha markirovkalar (dumi o'zgartirilib
+	// sotilganlari ham, masalan oxiridagi "/" -> "."). Sales va WithdrawalSales shular bo'yicha qidiriladi.
+	MarkingVariants   []string                `gorm:"-" json:"marking_variants"`
 	Sales             []MarkingInfoSale       `gorm:"-" json:"sales"`
 	Xtrace            *XtraceInfo             `gorm:"-" json:"xtrace"` // Asl Belgisi; xTrace javob bermasa null
 	WithdrawalMatched *bool                   `gorm:"-" json:"withdrawal_matched"`

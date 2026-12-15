@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/pharma-crm-backend/domain"
 	"github.com/pharma-crm-backend/domain/constants"
+	"github.com/lib/pq"
 	"github.com/pharma-crm-backend/pkg/utils"
 	"gorm.io/gorm"
 )
@@ -781,14 +783,21 @@ func (s *Services) GetMarkingUnitSales(
 // Ikkala so'rov ham indeks bo'yicha ishlaydi: marking (UNIQUE) va cart_items.markings (GIN).
 func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.MarkingInfo, error) {
 	var res domain.MarkingInfo
+
+	// Faqat birinchi 31 belgi (identifikatsiya kodi) bo'yicha qidiriladi, kripto-dum olib tashlanadi:
+	// 0104780011674433217QiVOkBb8GLL291Zuz0... -> 0104780011674433217QiVOkBb8GLL2.
+	// left(marking, 31) bo'yicha indeks bor (000280).
+	marking = strings.TrimLeft(strings.TrimSpace(marking), "\x1d")
+	code := markingCode(marking)
+
 	result := s.db.WithContext(ctx).Raw(`
 	SELECT mus.*, p.name AS product_name, st.name AS store_name
 	FROM marking_unit_sales mus
 	JOIN products p ON p.id = mus.product_id
 	LEFT JOIN stores st ON st.id = mus.store_id
-	WHERE mus.marking = ? OR left(mus.marking, 31) = ?
+	WHERE left(mus.marking, 31) = ?
 	ORDER BY (mus.marking = ?) DESC, mus.updated_at DESC
-	LIMIT 1`, marking, xtraceIdentificationCode(marking), marking).Scan(&res.MarkingUnitSale)
+	LIMIT 1`, code, marking).Scan(&res.MarkingUnitSale)
 	if result.Error != nil {
 		s.log.Errorf("could not get marking info(%s): %v", marking, result.Error)
 		return nil, domain.InternalServerError
@@ -797,14 +806,42 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 		return nil, domain.NotFoundError
 	}
 
+	// Shu 31 belgili kodga ega barcha qatorlar: dumi o'zgartirilgan markirovka (masalan "/" -> ".")
+	// alohida qator bo'lib yoziladi. Har bir sotilgan markirovkaga qator ochiladi, shuning uchun
+	// cart_items ni shu variantlar bo'yicha GIN indeks bilan (&&) qidirish yetarli.
+	var variants []struct {
+		Id        string
+		Marking   string
+		CreatedAt time.Time
+	}
+	err := s.db.WithContext(ctx).Raw(`
+	SELECT id, marking, created_at FROM marking_unit_sales WHERE left(marking, 31) = ? ORDER BY created_at`, code).
+		Scan(&variants).Error
+	if err != nil {
+		s.log.Errorf("could not get marking variants(%s): %v", code, err)
+		return nil, domain.InternalServerError
+	}
+	variantIds := make([]string, 0, len(variants))
+	res.MarkingVariants = make([]string, 0, len(variants))
+	searchMarkings := []string{code, marking}
+	countedFromAt := res.CreatedAt.UTC()
+	for _, v := range variants {
+		variantIds = append(variantIds, v.Id)
+		res.MarkingVariants = append(res.MarkingVariants, v.Marking)
+		searchMarkings = append(searchMarkings, v.Marking)
+		if v.CreatedAt.UTC().Before(countedFromAt) {
+			countedFromAt = v.CreatedAt.UTC()
+		}
+	}
+
 	// Qator markirovkaning birinchi hisobga olingan savdosida yaratiladi, undan oldingi savdolar
 	// sold_quantity ga kirmagan. completed_at — UTC; 1 daqiqa — app va DB soatlari farqi uchun.
 	// Vozvratlar (stage 11, sale_type RETURN) ham olinadi: ReverseMarkingUnitSale ularni
 	// sold_quantity dan ayiradi, aks holda tarix sold_quantity dan ko'p ko'rinardi.
-	countedFrom := res.CreatedAt.UTC().Add(-time.Minute)
+	countedFrom := countedFromAt.Add(-time.Minute)
 
 	res.Sales = []domain.MarkingInfoSale{}
-	err := s.db.WithContext(ctx).Raw(`
+	err = s.db.WithContext(ctx).Raw(`
 	SELECT
 		s.id AS sale_id,
 		ci.id AS cart_item_id,
@@ -823,11 +860,11 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	JOIN sales s ON s.id = ci.sale_id
 	LEFT JOIN stores st ON st.id = s.store_id
 	LEFT JOIN employees e ON e.id = s.employee_id
-	WHERE ci.markings @> ARRAY[?]::text[]
+	WHERE ci.markings && ?::text[]
 		AND s.stage IN (?, ?)
 		AND s.completed_at >= ?
 	ORDER BY s.completed_at DESC`,
-		constants.SaleOnlineStageCanceled, res.Marking,
+		constants.SaleOnlineStageCanceled, pq.Array(searchMarkings),
 		constants.SaleStageFinished, constants.SaleStageReturnedFinish, countedFrom).Scan(&res.Sales).Error
 	if err != nil {
 		s.log.Errorf("could not get sales of marking(%s): %v", marking, err)
@@ -843,8 +880,8 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 	err = s.db.WithContext(ctx).Raw(`
 	SELECT cart_item_id, kind, SUM(units) AS units
 	FROM marking_unit_sale_moves
-	WHERE marking_unit_sale_id = ?
-	GROUP BY cart_item_id, kind`, res.Id).Scan(&moves).Error
+	WHERE marking_unit_sale_id IN ?
+	GROUP BY cart_item_id, kind`, variantIds).Scan(&moves).Error
 	if err != nil {
 		s.log.Errorf("could not get marking moves of marking(%s): %v", marking, err)
 		return nil, domain.InternalServerError
@@ -888,7 +925,7 @@ func (s *Services) GetMarkingInfo(ctx context.Context, marking string) (*domain.
 			sale.UnitQuantity = moved[key]
 			continue
 		}
-		sale.UnitQuantity = markingShareOfUnits(sale.Markings, res.Marking, sale.UnitQuantity, unitPerPack)
+		sale.UnitQuantity = markingShareOfUnits(sale.Markings, code, sale.UnitQuantity, unitPerPack)
 	}
 
 	return &res, nil
@@ -958,7 +995,7 @@ func (s *Services) FillMarkingWithdrawalSales(ctx context.Context, res *domain.M
 		JOIN sales s ON s.id = ci.sale_id
 		LEFT JOIN stores st ON st.id = s.store_id
 		LEFT JOIN employees e ON e.id = s.employee_id
-		WHERE ci.markings @> ARRAY[?]::text[]
+		WHERE ci.markings && ?::text[]
 			AND s.stage BETWEEN ? AND ?
 			AND s.sale_type = ?
 	)
@@ -966,7 +1003,7 @@ func (s *Services) FillMarkingWithdrawalSales(ctx context.Context, res *domain.M
 	FROM c
 	WHERE c.check_time BETWEEN ?::timestamp AND ?::timestamp
 	ORDER BY abs(extract(epoch FROM c.check_time - ?::timestamp)), c.sale_number`,
-		constants.SaleOnlineStageCanceled, checkUrlTimePattern, res.Marking,
+		constants.SaleOnlineStageCanceled, checkUrlTimePattern, pq.Array(append([]string{markingCode(res.Marking)}, res.MarkingVariants...)),
 		constants.SaleStageOfdWaiting, constants.SaleStageFinished, constants.SaleTypeSale,
 		withdrawnAtUTC, from, to, withdrawnAtUTC).Scan(&rows).Error
 	if err != nil {
@@ -990,7 +1027,7 @@ func (s *Services) FillMarkingWithdrawalSales(ctx context.Context, res *domain.M
 
 	unitPerPack := max(res.UnitPerPack, 1)
 	for i := range rows {
-		rows[i].UnitQuantity = markingShareOfUnits(rows[i].Markings, res.Marking, rows[i].UnitQuantity, unitPerPack)
+		rows[i].UnitQuantity = markingShareOfUnits(rows[i].Markings, markingCode(res.Marking), rows[i].UnitQuantity, unitPerPack)
 	}
 	if len(rows) > 0 {
 		res.WithdrawalSales = rows
@@ -998,16 +1035,25 @@ func (s *Services) FillMarkingWithdrawalSales(ctx context.Context, res *domain.M
 	return nil
 }
 
-// markingShareOfUnits: savdo qatoridagi donalardan markirovkaga tushgani. Donalar markings
-// tartibida pachkalab taqsimlanadi (unit_per_pack=5, 13 dona -> 5, 5, 3); takrorlangan
+// markingCode: markirovkaning birinchi 31 belgisi (identifikatsiya kodi, kripto-dumsiz).
+// SQL dagi left(marking, 31) bilan bir xil.
+func markingCode(marking string) string {
+	if len(marking) > xtracePharmaCodeLength {
+		return marking[:xtracePharmaCodeLength]
+	}
+	return marking
+}
+
+// markingShareOfUnits: savdo qatoridagi donalardan markirovkaga (31 belgili code bo'yicha) tushgani.
+// Donalar markings tartibida pachkalab taqsimlanadi (unit_per_pack=5, 13 dona -> 5, 5, 3); takrorlangan
 // markirovka ApplyMarkingUnitSale dagidek bir marta hisoblanadi.
-func markingShareOfUnits(markings []string, marking string, unitQuantity, unitPerPack int) int {
+func markingShareOfUnits(markings []string, code string, unitQuantity, unitPerPack int) int {
 	seen := make(map[string]bool, len(markings))
 	for _, m := range markings {
 		if seen[m] {
 			continue
 		}
-		if m == marking {
+		if markingCode(m) == code {
 			return min(max(unitQuantity, 0), unitPerPack)
 		}
 		seen[m] = true
