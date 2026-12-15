@@ -440,6 +440,50 @@ func (s *Services) GetInventoryStats(ctx context.Context, params *domain.Invento
 }
 
 // get inventory detail list
+// search va type bo'yicha filter (InventoryDetailList va InventoryDetailTotalStats uchun umumiy).
+// So'rovda imd (import_details), p (products) va pr (producers) aliaslari bo'lishi kerak.
+func inventoryDetailFilter(params *domain.InventoryParam) (string, []any) {
+	var (
+		filter string
+		args   []any
+	)
+	if params.Search != "" {
+		switch utils.DefineProductSearchQuery(params.Search) {
+		case "barcode":
+			filter += ` AND EXISTS (
+				SELECT 1
+				FROM product_barcodes pb2
+				WHERE pb2.product_id = p.id
+				  AND pb2.status = 'completed'
+				  AND pb2.barcode ILIKE ?
+			)`
+			args = append(args, "%"+params.Search+"%")
+		case "name/category":
+			filter += " AND (p.name ILIKE ? OR pr.name ILIKE ?) "
+			args = append(args, "%"+params.Search+"%", "%"+params.Search+"%")
+		default:
+			filter += " AND (p.name ILIKE ? OR p.barcode LIKE ?)"
+			args = append(args, "%"+params.Search+"%", "%"+params.Search+"%")
+		}
+	}
+	// filter with inventory stats
+	if params.Type != "" {
+		switch params.Type {
+		case "shortage":
+			filter += " AND imd.received_count > imd.scanned_count "
+		case "scanned":
+			filter += " AND imd.scanned_count > 0 "
+		case "surplus":
+			filter += " AND imd.scanned_count > imd.received_count "
+		case "zero_price":
+			filter += " AND imd.retail_price_vat = 0 AND imd.scanned_count > 0 "
+		case "checking":
+			filter += " AND imd.expire_date IS NOT NULL "
+		}
+	}
+	return filter, args
+}
+
 func (s *Services) InventoryDetailList(ctx context.Context, params *domain.InventoryParam) ([]domain.InventoryDetail, domain.InventoryDetailSum, int64, error) {
 	var (
 		res          []domain.InventoryDetail
@@ -501,40 +545,9 @@ func (s *Services) InventoryDetailList(ctx context.Context, params *domain.Inven
 	LEFT JOIN producers pr ON p.producer_id = pr.id
 	`
 
-	if params.Search != "" {
-		switch utils.DefineProductSearchQuery(params.Search) {
-		case "barcode":
-			filter += ` AND EXISTS (
-				SELECT 1
-				FROM product_barcodes pb2
-				WHERE pb2.product_id = p.id
-				  AND pb2.status = 'completed'
-				  AND pb2.barcode ILIKE ?
-			)`
-			args = append(args, "%"+params.Search+"%")
-		case "name/category":
-			filter += " AND (p.name ILIKE ? OR pr.name ILIKE ?) "
-			args = append(args, "%"+params.Search+"%", "%"+params.Search+"%")
-		default:
-			filter += " AND (p.name ILIKE ? OR p.barcode LIKE ?)"
-			args = append(args, "%"+params.Search+"%", "%"+params.Search+"%")
-		}
-	}
-	// filter with inventory stats
-	if params.Type != "" {
-		switch params.Type {
-		case "shortage":
-			filter += " AND imd.received_count > imd.scanned_count "
-		case "scanned":
-			filter += " AND imd.scanned_count > 0 "
-		case "surplus":
-			filter += " AND imd.scanned_count > imd.received_count "
-		case "zero_price":
-			filter += " AND imd.retail_price_vat = 0 AND imd.scanned_count > 0 "
-		case "checking":
-			filter += " AND imd.expire_date IS NOT NULL "
-		}
-	}
+	extraFilter, extraArgs := inventoryDetailFilter(params)
+	filter += extraFilter
+	args = append(args, extraArgs...)
 
 	// order by
 	switch params.Order {
@@ -649,9 +662,9 @@ func (s *Services) InventoryDetailTotalStats(ctx context.Context, params *domain
 		ROUND(SUM(imd.retail_price_vat * (imd.received_count/p.unit_per_pack)), 2) AS total_current_sum,
 		ROUND(SUM(imd.retail_price_vat * (imd.scanned_count/p.unit_per_pack)), 2) AS total_fact_sum,
 		ROUND(SUM(imd.retail_price_vat * ((imd.scanned_count - imd.received_count)/p.unit_per_pack)), 2) AS total_difference_sum,
-		ROUND(SUM(COALESCE(li.retail_price, 0) * (imd.received_count/p.unit_per_pack)), 2) AS total_import_current_sum,
-		ROUND(SUM(COALESCE(li.retail_price, 0) * (imd.scanned_count/p.unit_per_pack)), 2) AS total_import_fact_sum,
-		ROUND(SUM(COALESCE(li.retail_price, 0) * ((imd.scanned_count - imd.received_count)/p.unit_per_pack)), 2) AS total_import_difference_sum,
+		-- ROUND(SUM(COALESCE(li.retail_price, 0) * (imd.received_count/p.unit_per_pack)), 2) AS total_import_current_sum,
+		-- ROUND(SUM(COALESCE(li.retail_price, 0) * (imd.scanned_count/p.unit_per_pack)), 2) AS total_import_fact_sum,
+		-- ROUND(SUM(COALESCE(li.retail_price, 0) * ((imd.scanned_count - imd.received_count)/p.unit_per_pack)), 2) AS total_import_difference_sum,
 		ROUND(SUM(imd.scanned_count/p.unit_per_pack)) AS scanned,
 		ROUND(SUM((imd.received_count - imd.scanned_count)/p.unit_per_pack)) AS shortage,
 		ROUND(SUM(imd.received_count/p.unit_per_pack)) AS "all",
@@ -659,22 +672,57 @@ func (s *Services) InventoryDetailTotalStats(ctx context.Context, params *domain
 		ROUND(SUM(imd.accepted_count/p.unit_per_pack)) AS accepted
 	FROM import_details imd
 	JOIN products p ON imd.product_id = p.id
-	LEFT JOIN (
-		SELECT DISTINCT ON (imd2.product_id)
-			imd2.product_id,
-			imd2.retail_price
-		FROM import_details imd2
-		JOIN imports imp2 ON imp2.id = imd2.import_id
-		WHERE imp2.entry_type = 1
-		ORDER BY imd2.product_id, imp2.created_at DESC
-	) li ON li.product_id = imd.product_id
-	WHERE imd.import_id = ?`
+	LEFT JOIN producers pr ON p.producer_id = pr.id
+	-- LEFT JOIN (
+	-- 	SELECT DISTINCT ON (imd2.product_id)
+	-- 		imd2.product_id,
+	-- 		imd2.retail_price
+	-- 	FROM import_details imd2
+	-- 	JOIN imports imp2 ON imp2.id = imd2.import_id
+	-- 	WHERE imp2.entry_type = 1
+	-- 	ORDER BY imd2.product_id, imp2.created_at DESC
+	-- ) li ON li.product_id = imd.product_id
+	WHERE imd.import_id = ? `
 
-	err := s.db.WithContext(ctx).Raw(query, params.InventoryId).Scan(&res).Error
+	// InventoryDetailList dagi search/type filterlari
+	extraFilter, extraArgs := inventoryDetailFilter(params)
+	args := append([]any{params.InventoryId}, extraArgs...)
+
+	err := s.db.WithContext(ctx).Raw(query+extraFilter, args...).Scan(&res).Error
 	if err != nil {
 		s.log.Errorf("could not get inventory detail total stats: %v", err)
 		return nil, domain.InternalServerError
 	}
+
+	// franchise store bo'lsa supply summalari ham qo'shiladi (export'dagi kabi)
+	isFranchise, err := s.IsInventoryStoreFranchise(ctx, params.StoreId, params.InventoryId)
+	if err != nil {
+		return nil, err
+	}
+	if isFranchise {
+		var supply struct {
+			CurrentSupplySum    float64 `gorm:"column:current_supply_sum"`
+			FactSupplySum       float64 `gorm:"column:fact_supply_sum"`
+			DifferenceSupplySum float64 `gorm:"column:difference_supply_sum"`
+		}
+		err = s.db.WithContext(ctx).Raw(`
+		SELECT
+			COALESCE(ROUND(SUM(imd.supply_price_vat * (imd.received_count/p.unit_per_pack)), 2), 0) AS current_supply_sum,
+			COALESCE(ROUND(SUM(imd.supply_price_vat * (imd.scanned_count/p.unit_per_pack)), 2), 0) AS fact_supply_sum,
+			COALESCE(ROUND(SUM(imd.supply_price_vat * ((imd.scanned_count - imd.received_count)/p.unit_per_pack)), 2), 0) AS difference_supply_sum
+		FROM import_details imd
+			JOIN products p ON imd.product_id = p.id
+			LEFT JOIN producers pr ON p.producer_id = pr.id
+		WHERE imd.import_id = ? `+extraFilter, args...).Scan(&supply).Error
+		if err != nil {
+			s.log.Errorf("could not get inventory detail total supply stats: %v", err)
+			return nil, domain.InternalServerError
+		}
+		res.TotalCurrentSupplySum = &supply.CurrentSupplySum
+		res.TotalFactSupplySum = &supply.FactSupplySum
+		res.TotalDifferenceSupplySum = &supply.DifferenceSupplySum
+	}
+
 	return &res, nil
 }
 

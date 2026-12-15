@@ -667,6 +667,9 @@ func (h *InventoryHandler) InventoryDetailList(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        inventory_id  query     string  true   "Inventory ID"
+// @Param        store_id      query     string  false  "Store ID (franchise check; empty = inventory's store)"
+// @Param        search        query     string  false  "SEARCH KEY"
+// @Param        type          query     string  false  "TYPE (scanned|shortage|surplus|zero_price|checking; empty/all = all)"
 // @Success      200           {object}  v1.Response{data=domain.InventoryDetailTotalStats}
 // @Failure      400           {object}  v1.Response
 // @Failure      500           {object}  v1.Response
