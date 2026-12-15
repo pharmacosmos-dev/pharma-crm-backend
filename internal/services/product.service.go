@@ -1323,6 +1323,8 @@ func (s *Services) GetNoorProducts(params *domain.NoorQueryParam) ([]domain.Noor
 	SELECT
 		p.id,
 		p.name,
+		pb.barcode,
+		pb.mxik,
 		p.photos,
 		p.unit_code,
 		p.description,
@@ -1349,6 +1351,18 @@ func (s *Services) GetNoorProducts(params *domain.NoorQueryParam) ([]domain.Noor
 		LEFT JOIN producers prod ON prod.id = p.producer_id
 		LEFT JOIN countries cnt  ON cnt.id = p.country_id
 		LEFT JOIN unit_types ut ON ut.id = p.unit_type_id
+
+		-- barcode va mxik product_barcodes'dan; INNER JOIN — ikkalasi ham bo'sh
+		-- bo'lmagan barcode'i yo'q mahsulotlar Noor'ga umuman yuborilmaydi.
+		JOIN LATERAL (
+			SELECT TRIM(barcode) AS barcode, TRIM(mxik) AS mxik
+			FROM product_barcodes
+			WHERE product_id = p.id
+			  AND NULLIF(TRIM(barcode), '') IS NOT NULL
+			  AND NULLIF(TRIM(mxik), '') IS NOT NULL
+			ORDER BY is_marking DESC, created_at DESC
+			LIMIT 1
+		) pb ON TRUE
 
 		LEFT JOIN LATERAL (
 			-- TO_CHAR — Noor tomoni sof sana kutadi ("2027-03-15"), timestamp emas.
