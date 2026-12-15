@@ -129,9 +129,17 @@ func (s *Services) GetCartItemMarkingStock(ctx context.Context, cartItemId, mark
 	LEFT JOIN stores st ON st.id = s.store_id
 	JOIN store_products sp ON sp.id = ci.store_product_id
 	JOIN products p ON p.id = sp.product_id
-	LEFT JOIN marking_unit_sales mus ON mus.marking = ?
+	-- 31 belgili kod bo'yicha eng birinchi yaratilgan qator (dumi o'zgartirilib keyin
+	-- sotilgan variant emas, asl markirovka). left(marking, 31) bo'yicha indeks bor (000280).
+	LEFT JOIN LATERAL (
+		SELECT * FROM marking_unit_sales
+		WHERE left(marking, 31) = ?
+		ORDER BY created_at, id
+		LIMIT 1
+	) mus ON TRUE
 	WHERE ci.id = ?`, constants.OfdTypeNewEpos, constants.OfdTypeNewEpos,
-		constants.SaleStageFinished, constants.SaleTypeSale, marking, cartItemId).Scan(&res)
+		constants.SaleStageFinished, constants.SaleTypeSale,
+		markingCode(strings.TrimLeft(strings.TrimSpace(marking), "\x1d")), cartItemId).Scan(&res)
 	if result.Error != nil {
 		s.log.Errorf("could not get marking stock of cart_item(%s): %v", cartItemId, result.Error)
 		return nil, domain.InternalServerError
