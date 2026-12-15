@@ -622,12 +622,17 @@ func (s *Services) IsInventoryStoreFranchise(ctx context.Context, storeId, inven
 	return isFranchise[0], nil
 }
 
-// get supply price and supply sums of inventory products (product_id -> supply data)
-func (s *Services) InventoryDetailSupplyPrices(ctx context.Context, inventoryId string, productIds []string) (map[string]domain.InventoryDetailSupply, error) {
+// get supply price and supply sums of inventory products (product_id -> supply data).
+// InventoryDetailList dagi search/type filterlari ham qo'llanadi, aks holda filter berilganda
+// supply summalari mahsulotning barcha qatorlaridan (filterga tushmaganlaridan ham) hisoblanib qoladi.
+func (s *Services) InventoryDetailSupplyPrices(ctx context.Context, params *domain.InventoryParam, productIds []string) (map[string]domain.InventoryDetailSupply, error) {
 	res := make(map[string]domain.InventoryDetailSupply, len(productIds))
 	if len(productIds) == 0 {
 		return res, nil
 	}
+
+	extraFilter, extraArgs := inventoryDetailFilter(params)
+	args := append([]any{params.InventoryId, productIds}, extraArgs...)
 
 	var rows []domain.InventoryDetailSupply
 	err := s.db.WithContext(ctx).Raw(`
@@ -639,9 +644,10 @@ func (s *Services) InventoryDetailSupplyPrices(ctx context.Context, inventoryId 
 		ROUND(SUM(imd.supply_price_vat * ((imd.scanned_count - imd.received_count)/p.unit_per_pack)), 2) AS difference_supply_sum
 	FROM import_details imd
 		JOIN products p ON imd.product_id = p.id
-	WHERE imd.import_id = ? AND imd.product_id IN ?
+		LEFT JOIN producers pr ON p.producer_id = pr.id
+	WHERE imd.import_id = ? AND imd.product_id IN ? `+extraFilter+`
 	GROUP BY imd.product_id
-	`, inventoryId, productIds).Scan(&rows).Error
+	`, args...).Scan(&rows).Error
 	if err != nil {
 		s.log.Errorf("could not get inventory detail supply prices: %v", err)
 		return res, domain.InternalServerError

@@ -740,7 +740,7 @@ func (h *InventoryHandler) InventoryDetailExport(c *gin.Context) {
 		for _, imp := range res {
 			productIds = append(productIds, imp.ProductId)
 		}
-		supplyPrices, err = h.service.InventoryDetailSupplyPrices(ctx, params.InventoryId, productIds)
+		supplyPrices, err = h.service.InventoryDetailSupplyPrices(ctx, &params, productIds)
 		if err != nil {
 			handleServiceResponse(c, InternalError, err)
 			return
