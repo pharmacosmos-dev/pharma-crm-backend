@@ -104,7 +104,19 @@ func (s *Services) CreateCartItem(ctx context.Context, req *domain.CartItemReque
 func (s *Services) createNewCartItem(ctx context.Context, tx *gorm.DB, req *domain.CartItemRequest, storeProduct *domain.StoreProduct) (*domain.CartItem, error) {
 	// check remaining quantity for add cart item
 	totalPrice := storeProduct.RetailPrice
-	if storeProduct.UnitQuantity >= storeProduct.UnitPerPack {
+	if req.Quantity < 0 || req.UnitQuantity < 0 {
+		return nil, domain.InvalidRequestBodyError
+	}
+	if req.Quantity > 0 || req.UnitQuantity > 0 {
+		// body'da miqdor berilgan: quantity pachka + unit_quantity dona, qoldiqdan oshmasligi kerak
+		unitPerPack := max(storeProduct.UnitPerPack, 1)
+		units := req.Quantity*unitPerPack + req.UnitQuantity
+		if units > storeProduct.UnitQuantity {
+			return nil, domain.NotEnoughProductError
+		}
+		req.UnitQuantity = units
+		totalPrice = storeProduct.RetailPrice * float64(units) / float64(unitPerPack)
+	} else if storeProduct.UnitQuantity >= storeProduct.UnitPerPack {
 		req.UnitQuantity = storeProduct.UnitPerPack
 	} else if storeProduct.UnitQuantity > 0 {
 		req.UnitQuantity = 1
@@ -635,6 +647,10 @@ func (s *Services) UpdateCartItemDiscount(ctx context.Context, saleId string, re
 }
 
 func (s *Services) UpdateCartItemQuantity(ctx context.Context, req *domain.CartItemUpdateUnit) (map[string]any, error) {
+	if req.Quantity < 0 || req.UnitQuantity < 0 {
+		return nil, domain.InvalidRequestBodyError
+	}
+
 	// start transaction for update cart_items discount
 	tx := s.db.Begin()
 	defer func() {

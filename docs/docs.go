@@ -39827,6 +39827,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "quantity": {
+                    "description": "ixtiyoriy: pachka soni",
                     "type": "integer"
                 },
                 "sale_id": {
@@ -39836,6 +39837,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unit_quantity": {
+                    "description": "ixtiyoriy: dona soni; ikkalasi 0 bo'lsa 1 pachka/dona qo'shiladi",
                     "type": "integer"
                 }
             }

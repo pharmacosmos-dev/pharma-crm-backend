@@ -200,12 +200,14 @@ definitions:
       product_id:
         type: string
       quantity:
+        description: 'ixtiyoriy: pachka soni'
         type: integer
       sale_id:
         type: string
       store_product_id:
         type: string
       unit_quantity:
+        description: 'ixtiyoriy: dona soni; ikkalasi 0 bo''lsa 1 pachka/dona qo''shiladi'
         type: integer
     type: object
   domain.CartItemUpdateUnit:
