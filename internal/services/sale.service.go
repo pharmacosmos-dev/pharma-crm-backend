@@ -716,9 +716,23 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 			return nil, err
 		}
 		if !paid {
-			// Pul yechilmagan: stage=4 ga qaytadi, kassir to'lov turini almashtirib qayta yuboradi
+			// Pul yechilmagan: stage=4 ga qaytadi, kassir to'lov turini almashtirib qayta yuboradi.
+			// Chek esa stage=7 paytida baribir soliqqa yuborilgan bo'lsa (fiscal_sign bor) — stage=6:
+			// eski tartibdagi "chek soliqda, to'lov kerak" holati, chek IKKINCHI marta yuborilmaydi.
+			var savedSign string
+			if err := tx.WithContext(ctx).Raw(
+				`SELECT COALESCE(fiscal_sign, '') FROM sales WHERE id = ?`, sale.Id,
+			).Scan(&savedSign).Error; err != nil {
+				_ = tx.Rollback()
+				s.log.Errorf("could not get fiscal_sign for sale %s: %v", sale.Id, err)
+				return nil, domain.InternalServerError
+			}
+			nextStage := constants.SaleStageOfdWaiting
+			if savedSign != "" {
+				nextStage = constants.SaleStageOfdSent
+			}
 			notPaid := map[string]any{
-				"stage":              constants.SaleStageOfdWaiting,
+				"stage":              nextStage,
 				"payment_receipt_id": nil,
 				"updated_at":         time.Now(),
 			}
