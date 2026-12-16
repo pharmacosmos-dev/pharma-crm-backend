@@ -52,8 +52,8 @@ type CartItemRequest struct {
 	Barcode        string  `gorm:"barcode" json:"barcode"`
 	Marking        string  `gorm:"-" json:"marking"`
 	SaleId         string  `gorm:"sale_id" json:"sale_id"`
-	Quantity       int     `gorm:"quantity" json:"-"`
-	UnitQuantity   int     `gorm:"unit_quantity" json:"-"`
+	Quantity       int     `gorm:"quantity" json:"quantity"`   
+	UnitQuantity   int     `gorm:"unit_quantity" json:"unirt_quantity"`
 	UnitPrice      float64 `gorm:"unit_price" json:"-"`
 	DiscountType   string  `gorm:"discount_type" json:"discount_type" example:"percent|cash"`
 	DiscountValue  float64 `gorm:"discount_value" json:"discount_value"`
