@@ -14342,6 +14342,24 @@
                         "name": "inventory_id",
                         "in": "query",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Store ID (franchise check; empty = inventory's store)",
+                        "name": "store_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "SEARCH KEY",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "TYPE (scanned|shortage|surplus|zero_price|checking; empty/all = all)",
+                        "name": "type",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -39801,11 +39819,17 @@
                 "product_id": {
                     "type": "string"
                 },
+                "quantity": {
+                    "type": "integer"
+                },
                 "sale_id": {
                     "type": "string"
                 },
                 "store_product_id": {
                     "type": "string"
+                },
+                "unit_quantity": {
+                    "type": "integer"
                 }
             }
         },
@@ -41247,6 +41271,7 @@
                     "type": "integer"
                 },
                 "scanned": {
+                    "description": "TotalImportCurrentSum    float64 `gorm:\"total_import_current_sum\" json:\"total_import_current_sum\"`\nTotalImportFactSum       float64 `gorm:\"total_import_fact_sum\" json:\"total_import_fact_sum\"`\nTotalImportDifferenceSum float64 `gorm:\"total_import_difference_sum\" json:\"total_import_difference_sum\"`",
                     "type": "integer"
                 },
                 "shortage": {
@@ -41258,19 +41283,20 @@
                 "total_current_sum": {
                     "type": "number"
                 },
+                "total_current_supply_sum": {
+                    "description": "faqat franchise store uchun to'ldiriladi (supply_price_vat bo'yicha)",
+                    "type": "number"
+                },
                 "total_difference_sum": {
+                    "type": "number"
+                },
+                "total_difference_supply_sum": {
                     "type": "number"
                 },
                 "total_fact_sum": {
                     "type": "number"
                 },
-                "total_import_current_sum": {
-                    "type": "number"
-                },
-                "total_import_difference_sum": {
-                    "type": "number"
-                },
-                "total_import_fact_sum": {
+                "total_fact_supply_sum": {
                     "type": "number"
                 }
             }
@@ -41753,6 +41779,13 @@
                 "marking": {
                     "type": "string"
                 },
+                "marking_variants": {
+                    "description": "MarkingVariants: bazadagi shu 31 belgili kodga ega barcha markirovkalar (dumi o'zgartirilib\nsotilganlari ham, masalan oxiridagi \"/\" -\u003e \".\"). Sales va WithdrawalSales shular bo'yicha qidiriladi.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "product_id": {
                     "type": "string"
                 },
@@ -41853,6 +41886,13 @@
                 "is_blocked": {
                     "type": "boolean"
                 },
+                "sales": {
+                    "description": "Sales: shu markirovka sotilgan yakunlangan savdolar (qisqa, yangisi birinchi):\n[{\"sale_number\":16112505,\"completed_at\":\"2026-12-13T17:29:44.014825Z\",\"employee_name\":\"ASRORBEK OLIMOV\"}]",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
+                },
                 "sold_quantity": {
                     "type": "integer"
                 },
@@ -41887,6 +41927,13 @@
                 },
                 "payment_type": {
                     "type": "string"
+                },
+                "payment_types": {
+                    "description": "PaymentTypes: savdodagi 0 dan katta to'lov summalari — [{\"type\":\"cash\",\"amount\":539600}, ...]",
+                    "type": "array",
+                    "items": {
+                        "type": "object"
+                    }
                 },
                 "sale_id": {
                     "type": "string"

@@ -53,7 +53,7 @@ type CartItemRequest struct {
 	Marking        string  `gorm:"-" json:"marking"`
 	SaleId         string  `gorm:"sale_id" json:"sale_id"`
 	Quantity       int     `gorm:"quantity" json:"quantity"`   
-	UnitQuantity   int     `gorm:"unit_quantity" json:"unirt_quantity"`
+	UnitQuantity   int     `gorm:"unit_quantity" json:"unit_quantity"`
 	UnitPrice      float64 `gorm:"unit_price" json:"-"`
 	DiscountType   string  `gorm:"discount_type" json:"discount_type" example:"percent|cash"`
 	DiscountValue  float64 `gorm:"discount_value" json:"discount_value"`

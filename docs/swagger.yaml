@@ -199,10 +199,14 @@ definitions:
         type: string
       product_id:
         type: string
+      quantity:
+        type: integer
       sale_id:
         type: string
       store_product_id:
         type: string
+      unit_quantity:
+        type: integer
     type: object
   domain.CartItemUpdateUnit:
     properties:
@@ -1193,6 +1197,10 @@ definitions:
       all:
         type: integer
       scanned:
+        description: |-
+          TotalImportCurrentSum    float64 `gorm:"total_import_current_sum" json:"total_import_current_sum"`
+          TotalImportFactSum       float64 `gorm:"total_import_fact_sum" json:"total_import_fact_sum"`
+          TotalImportDifferenceSum float64 `gorm:"total_import_difference_sum" json:"total_import_difference_sum"`
         type: integer
       shortage:
         type: integer
@@ -1200,15 +1208,16 @@ definitions:
         type: integer
       total_current_sum:
         type: number
+      total_current_supply_sum:
+        description: faqat franchise store uchun to'ldiriladi (supply_price_vat bo'yicha)
+        type: number
       total_difference_sum:
+        type: number
+      total_difference_supply_sum:
         type: number
       total_fact_sum:
         type: number
-      total_import_current_sum:
-        type: number
-      total_import_difference_sum:
-        type: number
-      total_import_fact_sum:
+      total_fact_supply_sum:
         type: number
     type: object
   domain.InventoryRequest:
@@ -1528,6 +1537,13 @@ definitions:
         type: boolean
       marking:
         type: string
+      marking_variants:
+        description: |-
+          MarkingVariants: bazadagi shu 31 belgili kodga ega barcha markirovkalar (dumi o'zgartirilib
+          sotilganlari ham, masalan oxiridagi "/" -> "."). Sales va WithdrawalSales shular bo'yicha qidiriladi.
+        items:
+          type: string
+        type: array
       product_id:
         type: string
       product_name:
@@ -1593,6 +1609,13 @@ definitions:
         type: integer
       is_blocked:
         type: boolean
+      sales:
+        description: |-
+          Sales: shu markirovka sotilgan yakunlangan savdolar (qisqa, yangisi birinchi):
+          [{"sale_number":16112505,"completed_at":"2026-12-13T17:29:44.014825Z","employee_name":"ASRORBEK OLIMOV"}]
+        items:
+          type: object
+        type: array
       sold_quantity:
         type: integer
       stock_quantity:
@@ -1616,6 +1639,12 @@ definitions:
         type: integer
       payment_type:
         type: string
+      payment_types:
+        description: 'PaymentTypes: savdodagi 0 dan katta to''lov summalari — [{"type":"cash","amount":539600},
+          ...]'
+        items:
+          type: object
+        type: array
       sale_id:
         type: string
       sale_number:
@@ -12908,6 +12937,19 @@ paths:
         in: query
         name: inventory_id
         required: true
+        type: string
+      - description: Store ID (franchise check; empty = inventory's store)
+        in: query
+        name: store_id
+        type: string
+      - description: SEARCH KEY
+        in: query
+        name: search
+        type: string
+      - description: TYPE (scanned|shortage|surplus|zero_price|checking; empty/all
+          = all)
+        in: query
+        name: type
         type: string
       produces:
       - application/json
