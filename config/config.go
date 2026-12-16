@@ -25,6 +25,9 @@ type (
 		Port    string `env-required:"true" yaml:"port" env:"HTTP_PORT"`
 		Level   string `env-required:"true" yaml:"log_level"   env:"LOG_LEVEL"`
 		Env     string `yaml:"env" env:"APP_ENV"`
+		// PaymentBeforeOfd — onlayn to'lov (Click/Payme/Alif) /sale/final da, chek EPOS'ga
+		// yuborilishidan OLDIN o'tkaziladi. false — eski oqim (to'lov /sale/epos-result da).
+		PaymentBeforeOfd bool `yaml:"payment_before_ofd" env:"PAYMENT_BEFORE_OFD"`
 	}
 	// Telegram -.
 	Telegram struct {
@@ -93,6 +96,7 @@ func Load() Config {
 	c.App.Port = cast.ToString(GetOrReturnDefaultValue("HTTP_PORT", "8080"))
 	c.App.Level = cast.ToString(GetOrReturnDefaultValue("LOG_LEVEL", "debug"))
 	c.App.Env = cast.ToString(GetOrReturnDefaultValue("APP_ENV", "DEV"))
+	c.App.PaymentBeforeOfd = cast.ToBool(GetOrReturnDefaultValue("PAYMENT_BEFORE_OFD", false))
 
 	c.Telegram.BotToken = cast.ToString(GetOrReturnDefaultValue("TELEGRAM_BOT_TOKEN", ""))
 	c.Telegram.ChannelID = cast.ToString(GetOrReturnDefaultValue("TELEGRAM_CHANNEL_ID", ""))

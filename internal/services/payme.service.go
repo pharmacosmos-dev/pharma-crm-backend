@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/pharma-crm-backend/domain"
 	"github.com/pharma-crm-backend/domain/constants"
@@ -21,10 +22,17 @@ func (s *Services) CreateReceiptAndPay(
 ) (domain.ReceiptCreateResponseDto, error) {
 	var response domain.ReceiptCreateResponseDto
 
-	var createReceiptBody domain.Receiptable = domain.NewReceiptCreateRequestDto(
+	createDto := domain.NewReceiptCreateRequestDto(
 		utils.Abs(int(sale.Payme)),
 		strconv.Itoa(sale.SaleNumber),
 	)
+	var createReceiptBody domain.Receiptable = createDto
+
+	// Qayta urinish (eski oqimda stage=6 dan, tax_free da pending'dan keyin): oldingi chek to'langan yoki
+	// hali jarayonda bo'lsa yangi chek YARATILMAYDI — aks holda mijozdan ikki marta yechiladi.
+	if prev, handled, err := s.reusePreviousPaymeReceipt(ctx, sale, fiscal, token, createDto.Amount); handled {
+		return prev, err
+	}
 
 	// Create receipt and pay
 	receipt, err := s.CreateReceipt(
@@ -46,6 +54,10 @@ func (s *Services) CreateReceiptAndPay(
 		*sale,
 		token,
 	)
+	// Chek id'si xato/pending holatda ham qaytadi — keyin receipts.check / set_fiscal_data uchun kerak
+	if response.Receipt.Id == "" {
+		response.Receipt.Id = receipt.Receipt.Id
+	}
 	if err != nil {
 		return response, err
 	}
@@ -63,6 +75,78 @@ func (s *Services) CreateReceiptAndPay(
 	}
 
 	return response, nil
+}
+
+// reusePreviousPaymeReceipt — shu sotuv uchun oldin yaratilgan Payme chekining holatini tekshiradi.
+// handled=false — oldingi chek yo'q, to'lanmagan (0) yoki bekor qilingan (50/21): odatdagidek yangi chek
+// yaratiladi (avvalgi xatti-harakat). handled=true:
+//   - 4 (to'langan), summa bir xil → o'sha chek muvaffaqiyatli to'lov sifatida qaytadi, yangisi yaratilmaydi;
+//   - 4, summa boshqa → 409, qo'lda hal qilinadi (mijoz eski summani to'lagan);
+//   - 1/2/3/5 (jarayonda / hold) yoki Payme'ga ulanib bo'lmadi → 202 pending.
+func (s *Services) reusePreviousPaymeReceipt(
+	ctx context.Context,
+	sale *domain.Sale,
+	fiscal *domain.FiscalData,
+	token string,
+	amount int,
+) (domain.ReceiptCreateResponseDto, bool, error) {
+	var resp domain.ReceiptCreateResponseDto
+
+	var prev struct {
+		ReceiptId string `gorm:"column:receipt_id"`
+		Amount    int64  `gorm:"column:amount"`
+	}
+	err := s.db.WithContext(ctx).Raw(`
+		SELECT response->'result'->'receipt'->>'_id'                 AS receipt_id,
+		       COALESCE((payload->'params'->>'amount')::bigint, 0)    AS amount
+		FROM payment_requests
+		WHERE transaction_id = ? AND method = ? AND payment_provider = ?
+		  AND COALESCE(response->'result'->'receipt'->>'_id', '') <> ''
+		ORDER BY seq_id DESC
+		LIMIT 1`,
+		sale.Id, constants.ActionCreateReceipt, constants.PaymentTypePayme,
+	).Scan(&prev).Error
+	if err != nil {
+		s.log.Errorf("could not get previous payme receipt for sale %s: %v", sale.Id, err)
+		return resp, true, domain.InternalServerError
+	}
+	if prev.ReceiptId == "" {
+		return resp, false, nil // birinchi urinish
+	}
+
+	state, err := s.CheckReceipt(ctx, prev.ReceiptId, *sale, token)
+	if err != nil {
+		if err == domain.InternalServerError {
+			// Payme'ga ulanib bo'lmadi — oldingi chek holati noma'lum, yangisini yaratish xavfli
+			s.log.Warnf("previous payme receipt %s check failed for sale %s, pending", prev.ReceiptId, sale.Id)
+			return resp, true, domain.PaymePendingError
+		}
+		// Payme chek bo'yicha xato qaytardi (eskirgan/topilmadi) — undan foydalanib bo'lmaydi
+		s.log.Warnf("previous payme receipt %s unusable for sale %s: %v", prev.ReceiptId, sale.Id, err)
+		return resp, false, nil
+	}
+
+	switch state {
+	case constants.PaymeReceiptStateCreated, constants.PaymeReceiptStateCancelled, 21:
+		return resp, false, nil
+	case constants.PaymeReceiptStatePaid:
+		if prev.Amount != int64(amount) {
+			s.log.Errorf("previous payme receipt %s for sale %s is PAID with amount %d, current amount %d",
+				prev.ReceiptId, sale.Id, prev.Amount, amount)
+			return resp, true, domain.NewError(http.StatusConflict, fmt.Sprintf(
+				"payme.previous.receipt.paid (receipt %s, amount %d)", prev.ReceiptId, prev.Amount/constants.SumsToTiyns))
+		}
+		s.log.Infof("previous payme receipt %s for sale %s already paid, reusing", prev.ReceiptId, sale.Id)
+		resp.Receipt.Id = prev.ReceiptId
+		if fiscal != nil {
+			go s.SetFiscalDataReceipt(ctx, domain.NewReceiptSetFiscalRequestDto(prev.ReceiptId, *fiscal), *sale, token)
+		}
+		return resp, true, nil
+	default:
+		s.log.Warnf("previous payme receipt %s for sale %s still processing, state=%d", prev.ReceiptId, sale.Id, state)
+		resp.Receipt.Id = prev.ReceiptId
+		return resp, true, domain.PaymePendingError
+	}
 }
 
 func (s *Services) CreateReceipt(
@@ -211,6 +295,24 @@ func paymeErrorToDomain(code int, message string) *domain.Error {
 	return domain.NewError(httpCode, fmt.Sprintf("%s (payme %d)", message, code))
 }
 
+const (
+	paymeCheckAttempts   = 3               // receipts.check: birinchi + 2 ta qayta so'rov
+	paymeCheckRetryDelay = 2 * time.Second // qayta so'rovlar orasidagi kutish
+)
+
+// paymeReceiptStateFinal — receipts.check holati yakuniymi (qayta so'rash shart emas).
+// 0 faqat Payme pay'ni aniq rad etgandan keyin yakuniy; tarmoq xatosida u hali o'zgarishi mumkin.
+func paymeReceiptStateFinal(state int, paymeRejected bool) bool {
+	switch state {
+	case constants.PaymeReceiptStatePaid, constants.PaymeReceiptStateCancelled, 21:
+		return true
+	case constants.PaymeReceiptStateCreated:
+		return paymeRejected
+	default:
+		return false
+	}
+}
+
 // paymeRejected — receipts.pay ga Payme aniq `error` javob qaytargan (javob kelgan, u rad etgan).
 // false bo'lsa javob umuman kelmagan (tarmoq/timeout) va natija noma'lum.
 func (s *Services) checkReceiptAfterPayFailure(
@@ -224,7 +326,26 @@ func (s *Services) checkReceiptAfterPayFailure(
 	var empty domain.ReceiptCreateResponseDto
 	s.log.Infof("receipts.pay failed for sale %s, checking via receipts.check", sale.Id)
 
-	state, err := s.CheckReceipt(ctx, receiptId, sale, token)
+	// Chek "jarayonda" (1/2/3/5) yoki check o'tmagan bo'lsa — bir necha soniyadan keyin yana so'raladi:
+	// ko'p holatda to'lov shu orada yakunlanadi va sotuv pending'da qolmaydi. Yakuniy holatlar
+	// (4, 50/21, rad etilgandan keyingi 0) birinchi javobdayoq qaytadi — oldingi xatti-harakat.
+	var state int
+	var err error
+	for attempt := 0; attempt < paymeCheckAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+			case <-time.After(paymeCheckRetryDelay):
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		state, err = s.CheckReceipt(ctx, receiptId, sale, token)
+		if err == nil && paymeReceiptStateFinal(state, paymeRejected) {
+			break
+		}
+	}
 	if err != nil {
 		s.log.Errorf("receipts.check also failed for sale %s: %v", sale.Id, err)
 		return empty, domain.PaymePendingError

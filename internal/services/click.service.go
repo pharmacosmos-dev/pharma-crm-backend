@@ -1,14 +1,15 @@
 package services
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha1"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pharma-crm-backend/domain"
@@ -49,7 +50,16 @@ func (s *Services) ClickPass(ctx context.Context, click *domain.PaymentService, 
 		token,
 	); err != nil {
 		s.log.Errorf("could not send click_pass create request: %v", err)
-		return nil, domain.InternalServerError
+		// Javob kelmadi (tarmoq/timeout/HTTP xato): Click to'lovni qabul qilgan-qilmagani noma'lum.
+		// Darhol bizning sale.Id (transaction_id) bo'yicha qidiriladi; topilmasa — "natija noma'lum" (202):
+		// rad deb hisoblansa kassir to'lov turini almashtiradi va mijozdan ikki marta pul olinishi mumkin.
+		unknown := domain.NewError(http.StatusAccepted, "click.payment.unknown")
+		res, err := s.clickFindByMerchantTransId(ctx, click, sale.Id)
+		if err != nil || res == nil {
+			return nil, unknown
+		}
+		result := domain.ClickPassResponse{PaymentId: res.PaymentId.String()}
+		return &result, s.clickResolveNow(ctx, click, sale.Id, &result, unknown)
 	}
 
 	defer utils.Close(response.Body, s.log)
@@ -58,30 +68,166 @@ func (s *Services) ClickPass(ctx context.Context, click *domain.PaymentService, 
 	_ = s.updateClickRequestInDb(ctx, reqId, bytes, constants.ActionClickPassCreate)
 	if err != nil {
 		s.log.Errorf("could not decode create click_pass response: %v", err)
+		// "Платеж принят на обработку" / "уже существует" / "ранее был принят" (202): prod'da 60 kunda
+		// 146 ta shunday payment_id ning hammasi Click'da yakuniy rad bo'lib chiqqan. Darhol holat so'raladi —
+		// rad bo'lsa oddiy xato qaytadi (kassir to'lov turini almashtiradi), noma'lum bo'lsagina 202 qoladi.
+		if isPaymentPending(err) && result.PaymentId != "" {
+			return &result, s.clickResolveNow(ctx, click, sale.Id, &result, err)
+		}
 		return &result, err
 	}
 
 	return &result, nil
 }
 
-// Check click pass payment status
-func (h *Services) ClickCheckPaymentStatus(ctx context.Context, data map[string]any, token string) (*domain.ClickPassResponse, error) {
-	url := fmt.Sprintf("/payment/status/%v/%v", data["service_id"], data["payment_id"])
-	res, err := h.ClickPassDoRequest(ctx, url, data, token)
+// clickResolveSettle — Click "qabul qilindi" deganidan keyin holat so'rashdan oldingi kutish
+const clickResolveSettle = 1500 * time.Millisecond
+
+// clickResolveNow — click_pass natijasi noma'lum bo'lganda to'lov holatini darhol so'raydi
+// (GET /payment/status). payment_status=2 — nil (to'lov o'tdi, result yangilanadi);
+// <0 — oddiy rad xatosi (4xx); 0/1 yoki javob yo'q — pendingErr (202) o'zgarmasdan qaytadi.
+func (s *Services) clickResolveNow(
+	ctx context.Context,
+	click *domain.PaymentService,
+	saleId string,
+	result *domain.ClickPassResponse,
+	pendingErr error,
+) error {
+	select {
+	case <-ctx.Done():
+		return pendingErr
+	case <-time.After(clickResolveSettle):
+	}
+
+	res, err := s.ClickCheckPaymentStatus(ctx, click, result.PaymentId, saleId)
+	if err != nil || res == nil || res.PaymentStatus == nil {
+		s.log.Warnf("click status right after click_pass for sale %s (payment_id %s) unknown: %v", saleId, result.PaymentId, err)
+		return pendingErr
+	}
+
+	status := *res.PaymentStatus
+	result.PaymentStatus = status
+	switch {
+	case status == constants.ClickPaymentSucceedCode:
+		s.log.Infof("click payment %s for sale %s confirmed by status check", result.PaymentId, saleId)
+		result.ErrorCode = 0
+		return nil
+	case status < 0:
+		// Yakuniy rad. Kassirga Click'ning asl sababi ko'rsatiladi (status javobida bo'lsa — o'sha,
+		// bo'lmasa click_pass dagi xabar), kod — payment_status.
+		note := res.ErrorNote
+		if note == "" || strings.EqualFold(note, "success") {
+			note = result.ErrorNote
+		}
+		s.log.Infof("click payment %s for sale %s declined, payment_status=%d (%s)", result.PaymentId, saleId, status, note)
+		return clickDeclinedError(status, note)
+	default:
+		return pendingErr
+	}
+}
+
+// clickDeclinedError — holat so'rovi tasdiqlagan rad: "qabul qilindi" degan matn kassirni chalg'itmasligi
+// uchun 202 emas, 402 (mablag' yetmaydi) yoki 424 qaytadi.
+func clickDeclinedError(status int, note string) *domain.Error {
+	httpCode := http.StatusFailedDependency
+	if strings.Contains(note, clickInsufficientFundsNote) {
+		httpCode = domain.InsufficientFunds.Code
+	}
+	if note == "" || clickNoteIsPending(note) {
+		note = "Click: платеж не проведен"
+	}
+	return domain.NewError(httpCode, fmt.Sprintf("%s (click %d)", note, status))
+}
+
+// clickFindByMerchantTransId — click_pass ga javob kelmaganda to'lovni sale.Id bo'yicha qidiradi
+// (bugungi, Toshkent kuni). Topilmasa yoki javob aniq bo'lmasa — nil.
+func (s *Services) clickFindByMerchantTransId(ctx context.Context, click *domain.PaymentService, saleId string) (*domain.ClickPaymentStatusResponse, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(clickResolveSettle):
+	}
+	res, err := s.ClickStatusByMerchantTransId(ctx, click, saleId, time.Now().In(tashkentZone))
 	if err != nil {
 		return nil, err
+	}
+	if res.PaymentId.String() == "" || res.PaymentId.String() == "0" {
+		return nil, nil
 	}
 	return res, nil
 }
 
-// Cancel click pass payment
-func (h *Services) ClickPassCancelPayment(ctx context.Context, data map[string]any, token string) (*domain.ClickPassResponse, error) {
-	url := fmt.Sprintf("/payment/reversal/%v/%v", data["service_id"], data["payment_id"])
-	res, err := h.ClickPassDoRequest(ctx, url, data, token)
+// ClickCheckPaymentStatus — to'lov holati payment_id bo'yicha.
+// GET /payment/status/:service_id/:payment_id (docs.click.uz → Merchant API → Click Pass).
+// payment_status: <0 xato, 0 yaratilgan, 1 qayta ishlanmoqda, 2 muvaffaqiyatli.
+func (s *Services) ClickCheckPaymentStatus(ctx context.Context, click *domain.PaymentService, paymentId, saleId string) (*domain.ClickPaymentStatusResponse, error) {
+	path := fmt.Sprintf("/payment/status/%d/%s", click.ServiceID, url.PathEscape(paymentId))
+	return s.clickMerchantRequest(ctx, click, http.MethodGet, path, constants.ActionClickPassCheck, saleId)
+}
+
+// ClickStatusByMerchantTransId — to'lovni bizning id (click_pass dagi transaction_id = sale.Id) va
+// to'lov sanasi bo'yicha topadi. payment_id bizga kelmagan holat (tarmoq xatosi) uchun.
+// GET /payment/status_by_mti/:service_id/:merchant_trans_id/YYYY-MM-DD (docs.click.uz → Merchant API → Запросы).
+// Javobda payment_status yo'q — faqat payment_id; holat keyin ClickCheckPaymentStatus bilan olinadi.
+func (s *Services) ClickStatusByMerchantTransId(ctx context.Context, click *domain.PaymentService, saleId string, date time.Time) (*domain.ClickPaymentStatusResponse, error) {
+	path := fmt.Sprintf("/payment/status_by_mti/%d/%s/%s", click.ServiceID, url.PathEscape(saleId), date.Format(time.DateOnly))
+	return s.clickMerchantRequest(ctx, click, http.MethodGet, path, constants.ActionClickPassCheck, saleId)
+}
+
+// ClickPassCancelPayment — to'lovni bekor qilish (pul mijozga qaytadi).
+// DELETE /payment/reversal/:service_id/:payment_id. Shartlar (hujjat): to'lov muvaffaqiyatli bo'lgan,
+// joriy oy ichida (o'tgan oyniki — faqat oyning 1-kuni), onlayn karta; UZCARD rad etishi mumkin.
+func (s *Services) ClickPassCancelPayment(ctx context.Context, click *domain.PaymentService, paymentId, saleId string) (*domain.ClickPaymentStatusResponse, error) {
+	path := fmt.Sprintf("/payment/reversal/%d/%s", click.ServiceID, url.PathEscape(paymentId))
+	return s.clickMerchantRequest(ctx, click, http.MethodDelete, path, constants.ActionClickPassCancel, saleId)
+}
+
+// clickMerchantRequest — Click Merchant API'ga body'siz so'rov (GET/DELETE). So'rov va javob
+// payment_requests ga yoziladi. Click error_code < 0 qaytarsa — javob ham, xato ham qaytadi.
+func (s *Services) clickMerchantRequest(
+	ctx context.Context,
+	click *domain.PaymentService,
+	method, path, action, saleId string,
+) (*domain.ClickPaymentStatusResponse, error) {
+	reqId, err := s.createClickRequestInDb(ctx, map[string]any{"method": method, "path": path}, action, saleId)
 	if err != nil {
 		return nil, err
 	}
-	return res, nil
+
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, method, s.cfg.ClickApiUrl+path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("click %s %s: create request: %w", method, path, err)
+	}
+	req.Header.Set(constants.HeaderAuth, s.generateClickToken(click.SecretKey, click.MerchantUserID))
+	req.Header.Set(constants.HeaderContentType, constants.ContentTypeJson)
+	req.Header.Set("Accept", constants.ContentTypeJson)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("click %s %s: %w", method, path, err)
+	}
+	defer utils.Close(resp.Body, s.log)
+
+	body, err := io.ReadAll(resp.Body)
+	_ = s.updateClickRequestInDb(ctx, reqId, body, action)
+	if err != nil {
+		return nil, fmt.Errorf("click %s %s: read body: %w", method, path, err)
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return nil, fmt.Errorf("click %s %s: status %d, body: %s", method, path, resp.StatusCode, string(body))
+	}
+
+	var result domain.ClickPaymentStatusResponse
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, fmt.Errorf("click %s %s: decode: %w", method, path, err)
+	}
+	if result.ErrorCode < 0 {
+		return &result, fmt.Errorf("click %s %s: error_code %d: %s", method, path, result.ErrorCode, result.ErrorNote)
+	}
+	return &result, nil
 }
 
 // Generate click pass and uzum fast pay auth token
@@ -92,52 +238,7 @@ func (h *Services) generateClickToken(secretKey string, merchantUserId int) stri
 	return fmt.Sprintf("%d:%s:%s", merchantUserId, digestStr, timestamp)
 }
 
-// DoRequest for Click Pass
-func (h *Services) ClickPassDoRequest(ctx context.Context, url string, data any, token string) (*domain.ClickPassResponse, error) {
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-	}
-	buf := bytes.Buffer{}
-
-	// Encode data to JSON
-	err := json.NewEncoder(&buf).Encode(data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode request data: %v", err)
-	}
-
-	// Construct request
-	fullURL := h.cfg.ClickApiUrl + url
-	req, err := http.NewRequestWithContext(ctx, "POST", fullURL, &buf)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create HTTP request: %v", err)
-	}
-	req.Header.Set("Auth", token)
-	req.Header.Set("Content-Type", "application/json")
-
-	// Execute request
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed to execute HTTP request: %v", err)
-	}
-	defer resp.Body.Close()
-
-	// Check response status code
-	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, string(bodyBytes))
-	}
-
-	// Decode response body
-	var clickResponse domain.ClickPassResponse
-	err = json.NewDecoder(resp.Body).Decode(&clickResponse)
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return &clickResponse, nil
-}
-
-func (s *Services) createClickRequestInDb(ctx context.Context, payload domain.ClickPassRequest, method string, saleId string) (int, error) {
+func (s *Services) createClickRequestInDb(ctx context.Context, payload any, method string, saleId string) (int, error) {
 	var seqId int
 
 	// Prepare payload
@@ -156,7 +257,7 @@ func (s *Services) createClickRequestInDb(ctx context.Context, payload domain.Cl
 		constants.PaymentTypeClick,
 	).Scan(&seqId).Error
 	if err != nil {
-		s.log.Errorf("could not create click_pass request(%f) in db: %v", payload.Amount, err)
+		s.log.Errorf("could not create click request (%s) for sale %s in db: %v", method, saleId, err)
 		return seqId, err
 	}
 
@@ -189,9 +290,51 @@ func DecodeClickResponse[T any](r io.Reader) (domain.ClickPassResponse, []byte, 
 	}
 
 	if result.ErrorCode < 0 {
-		fmt.Printf("click payment failed code(%d) error_note: %s", result.ErrorCode, result.ErrorNote)
-		return result, response, domain.ClickNotOperationalError
+		return result, response, clickErrorToDomain(result.ErrorCode, result.ErrorNote)
 	}
 
 	return result, response, nil
+}
+
+// clickInsufficientFundsNote — Click'ning "mablag' yetmaydi" xabari (error_note).
+const clickInsufficientFundsNote = "Недостаточно средств"
+
+// clickPendingNotes — manfiy error_code bilan kelsa ham rad EMAS: to'lov Click'da qabul qilingan
+// yoki qayta ishlanmoqda, pul keyinroq yechilishi mumkin (prod payment_requests da ~4000 ta holat).
+var clickPendingNotes = []string{
+	"принят на обработку", // Платеж принят на обработку
+	"уже существует",      // Платёж уже существует и обрабатывается / Введеный платеж уже существует
+	"ранее был принят",    // Платеж ранее был принят
+}
+
+// clickErrorToDomain Click xatosini domain xatosiga aylantiradi (Payme'dagi paymeErrorToDomain kabi).
+// Xabar Click'ning error_note'i o'zgarmagan holda qaytadi — kassir aniq sababni ko'radi
+// ("Недостаточно средств на счете (click -5024)"), "click.not.operational" emas.
+// Click bir kod ostida turli sabablarni qaytaradi (-5024 ham "Недостаточно средств",
+// ham "Ошибка при списании с кошелька"), shuning uchun HTTP kodi error_note matniga qarab beriladi:
+// "qabul qilindi/qayta ishlanmoqda" — 202 (natija noma'lum), "mablag' yetmaydi" — 402, qolgani — 424.
+func clickErrorToDomain(code int, note string) *domain.Error {
+	httpCode := http.StatusFailedDependency
+	switch {
+	case clickNoteIsPending(note):
+		httpCode = http.StatusAccepted
+	case strings.Contains(note, clickInsufficientFundsNote):
+		httpCode = domain.InsufficientFunds.Code
+	}
+
+	if note == "" {
+		note = domain.ClickNotOperationalError.Message
+	}
+
+	return domain.NewError(httpCode, fmt.Sprintf("%s (click %d)", note, code))
+}
+
+func clickNoteIsPending(note string) bool {
+	lower := strings.ToLower(note)
+	for _, p := range clickPendingNotes {
+		if strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return false
 }

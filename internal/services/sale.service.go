@@ -447,6 +447,10 @@ func (s *Services) SaveEposResponse(ctx context.Context, req *domain.EposRespons
 const (
 	eposResultLogMethod  = "POST /v1/sale/epos-result"
 	eposRequestLogMethod = "POST /v1/sale/final"
+	// EPOS xato qaytargan (error=true) so'rovning epos_body'si — alohida method bilan yoziladi,
+	// shunda almashtirish hisoboti va GetEposBodyLogs (faqat muvaffaqiyatli cheklar) ga aralashmaydi.
+	// Maqsad: rad etilgan chekdagi dateTime ni server vaqti bilan solishtirish (ERROR_RECEIPT_TIME_PAST).
+	eposResultErrorLogMethod = "POST /v1/sale/epos-result error"
 )
 
 // finalize sale
@@ -556,30 +560,48 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 	if sale.UzumSelfPickup {
 		updates["uzum_self_pickup"] = true
 	}
-	if req.ServiceType == constants.ServiceTypeDmed {
+	// Yangi oqim (PAYMENT_BEFORE_OFD): EPOS'li sotuvda onlayn to'lov shu yerda, chek soliqqa
+	// yuborilishidan OLDIN o'tkaziladi. Stage 6 (eski oqimda chek soliqqa ketgan) sotuvlar eski
+	// yo'l bilan yakunlanadi — ularga tegilmaydi.
+	payBeforeOfd := s.cfg.PaymentBeforeOfd && !req.TaxFree
+	reqHasOnline := req.Click > 0 || req.Payme > 0 || req.Alif > 0
+	payNow := payBeforeOfd && reqHasOnline && sale.Stage < constants.SaleStageOfdSent
+	resolvePending := payBeforeOfd && sale.Stage == constants.SaleStagePayWaiting
+	// DMED'ga retsept faqat pul yechilgandan keyin yuboriladi (to'lov rad etilsa qaytarib bo'lmaydi);
+	// stage=8 da u allaqachon yuborilgan.
+	deferDmed := payNow || resolvePending || (payBeforeOfd && sale.Stage == constants.SaleStagePayFinished)
+
+	sendDmed := func() error {
+		if req.ServiceType != constants.ServiceTypeDmed {
+			return nil
+		}
 		cartItems, err := s.GetCartItems(ctx, tx, sale.Id)
 		if err != nil {
-			_ = tx.Rollback()
-			return nil, err
+			return err
 		}
 		employee, err := s.GetEmployeeById(ctx, tx, sale.EmployeeId)
 		if err != nil {
-			_ = tx.Rollback()
-			return nil, err
+			return err
 		}
 		// send req dmed
 		err = s.DmedGiveReceipt(cartItems, req.MarkingData, employee.FullName, req.PrescriptionId, "check-issue")
 		if err != nil {
-			_ = tx.Rollback()
-			return nil, err
+			return err
 		}
 		err = s.DmedGiveReceipt(cartItems, req.MarkingData, employee.FullName, req.PrescriptionId, "issue")
 		if err != nil {
-			_ = tx.Rollback()
-			return nil, err
+			return err
 		}
 		// set dmed service type
 		updates["service_type"] = req.ServiceType
+		return nil
+	}
+
+	if !deferDmed {
+		if err := sendDmed(); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
 	}
 
 	// add marking to cart_items
@@ -603,7 +625,7 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 		if sale.Stage < constants.SaleStagePayFinished {
 			payCtx, cancel := context.WithTimeout(context.Background(), time.Second*60)
 			defer cancel()
-			err = s.Payment(payCtx, tx, sale, nil)
+			_, err = s.Payment(payCtx, tx, sale, nil)
 			if err != nil && err != domain.PaymePendingError {
 				_ = tx.Rollback()
 				return nil, err
@@ -679,6 +701,37 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 				updates["online_status"] = constants.SaleOnlineStageCompleted
 			}
 		}
+	} else if resolvePending {
+		// stage=7: oldingi urinishda to'lov natijasi noma'lum qolgan. Qayta to'lanmaydi va summalar
+		// o'zgartirilmaydi (so'rovdagi to'lov turlari e'tiborga olinmaydi) — faqat holat tekshiriladi.
+		paid, err := s.recheckPendingPayment(ctx, tx, sale)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		if !paid {
+			// Pul yechilmagan: stage=4 ga qaytadi, kassir to'lov turini almashtirib qayta yuboradi
+			notPaid := map[string]any{
+				"stage":              constants.SaleStageOfdWaiting,
+				"payment_receipt_id": nil,
+				"updated_at":         time.Now(),
+			}
+			if err := s.updateSaleFields(ctx, tx, sale.Id, notPaid); err != nil {
+				_ = tx.Rollback()
+				return nil, err
+			}
+			if err := tx.Commit().Error; err != nil {
+				s.log.Errorf("could not commit not-paid pending sale %s: %v", sale.Id, err)
+				return nil, domain.InternalServerError
+			}
+			return nil, domain.NewError(http.StatusFailedDependency, "payment.not.completed")
+		}
+		if err := sendDmed(); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		updates["stage"] = constants.SaleStagePayFinished
+		updates["updated_at"] = time.Now()
 	} else {
 		if sale.Stage < constants.SaleStagePayFinished {
 			if req.OtpCode != "" {
@@ -719,6 +772,64 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 				}
 				updates["customer_id"] = sale.Customer.Id
 			}
+
+			if payNow {
+				sale = s.getSalePayAmounts(sale, req)
+				if req.OtpCode != "" {
+					sale.OtpCode = req.OtpCode
+				}
+				payCtx, cancel := context.WithTimeout(context.Background(), time.Second*60)
+				defer cancel()
+				paymentRef, err := s.Payment(payCtx, tx, sale, nil)
+				switch {
+				case err == nil:
+					// Pul yechildi — holat DARHOL commit qilinadi: keyingi qadamlardagi xato
+					// (DMED, markirovka ma'lumoti) rollback qilib to'lov yozuvini yo'qotmasligi kerak.
+					updates["stage"] = constants.SaleStagePayFinished
+					updates["payment_receipt_id"] = paymentRef
+					if updateErr := s.updateSaleFields(ctx, tx, req.SaleId, updates); updateErr != nil {
+						_ = tx.Rollback()
+						s.log.Errorf("PAID BUT NOT SAVED: sale %s, payment_ref %s: %v", sale.Id, paymentRef, updateErr)
+						return nil, updateErr
+					}
+					if commitErr := tx.Commit().Error; commitErr != nil {
+						s.log.Errorf("PAID BUT NOT SAVED: sale %s, payment_ref %s: %v", sale.Id, paymentRef, commitErr)
+						return nil, domain.InternalServerError
+					}
+					// DMED va markirovka ma'lumoti — commit'dan keyin. Xato bo'lsa sotuv stage=8 da
+					// qoladi, frontend /final ni qayta chaqiradi (qayta to'lanmaydi).
+					if dmedErr := s.sendDmedAfterPayment(ctx, sale, req); dmedErr != nil {
+						return nil, dmedErr
+					}
+					return s.GetDatasByMarkings(ctx, s.db, req.MarkingData)
+				case isPaymentPending(err):
+					// Natija noma'lum: summalar saqlanadi, stage=7. Frontend EPOS'ga yubormaydi,
+					// /final ni qayta chaqiradi — qayta to'lanmaydi, faqat holat tekshiriladi.
+					updates["stage"] = constants.SaleStagePayWaiting
+					updates["payment_receipt_id"] = paymentRef
+					if updateErr := s.updateSaleFields(ctx, tx, req.SaleId, updates); updateErr != nil {
+						_ = tx.Rollback()
+						return nil, updateErr
+					}
+					if commitErr := tx.Commit().Error; commitErr != nil {
+						s.log.Errorf("could not commit pending payment sale transaction: %v", commitErr)
+						return nil, domain.InternalServerError
+					}
+					return nil, err
+				default:
+					// Rad etildi — soliqqa hech narsa ketmagan, kassir to'lov turini almashtiradi
+					_ = tx.Rollback()
+					return nil, err
+				}
+			}
+		}
+	}
+
+	// Yangi oqim, stage=8 (pul yechilgan): DMED oldingi urinishda yuborilmay qolgan bo'lsa — hozir
+	if payBeforeOfd && sale.Stage == constants.SaleStagePayFinished {
+		if err := s.sendDmedAfterPayment(ctx, sale, req); err != nil {
+			_ = tx.Rollback()
+			return nil, err
 		}
 	}
 
@@ -753,6 +864,36 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 	}
 
 	return res, nil
+}
+
+// sendDmedAfterPayment — yangi oqimda (PAYMENT_BEFORE_OFD) DMED retsepti pul yechilgandan keyin,
+// to'lov commit qilingach yuboriladi. sales.service_type=dmed DMED muvaffaqiyatli o'tganini bildiradi
+// (uni faqat /final qo'yadi) — /final qayta chaqirilsa retsept takror yuborilmaydi.
+func (s *Services) sendDmedAfterPayment(ctx context.Context, sale *domain.Sale, req *domain.FinalSale) error {
+	if req.ServiceType != constants.ServiceTypeDmed || sale.ServiceType == constants.ServiceTypeDmed {
+		return nil
+	}
+	cartItems, err := s.GetCartItems(ctx, s.db, sale.Id)
+	if err != nil {
+		return err
+	}
+	employee, err := s.GetEmployeeById(ctx, s.db, sale.EmployeeId)
+	if err != nil {
+		return err
+	}
+	err = s.DmedGiveReceipt(cartItems, req.MarkingData, employee.FullName, req.PrescriptionId, "check-issue")
+	if err != nil {
+		return err
+	}
+	err = s.DmedGiveReceipt(cartItems, req.MarkingData, employee.FullName, req.PrescriptionId, "issue")
+	if err != nil {
+		return err
+	}
+	if err := s.updateSaleFields(ctx, s.db, sale.Id, map[string]any{"service_type": req.ServiceType}); err != nil {
+		return err
+	}
+	sale.ServiceType = req.ServiceType
+	return nil
 }
 
 func (s *Services) FinalizeReturnSale(ctx context.Context, tx *gorm.DB, req *domain.FinalSale, sale *domain.Sale) (*domain.MarkingItemsResponse, error) {
@@ -873,15 +1014,18 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 		return nil, domain.BadRequestError
 	}
 
-	// EPOS so'rovini (epos_body) logga yozish — faqat EPOS muvaffaqiyatli bo'lsa (error=false).
+	// EPOS so'rovini (epos_body) logga yozish. Muvaffaqiyatli chek — eposResultLogMethod,
+	// EPOS xatosi (error=true) — eposResultErrorLogMethod bilan (almashtirish hisobotiga tushmaydi).
 	// req.Error normalizeEposResponse dan keyin olinadi: response_data ichidagi error=true ham hisobga kiradi.
 	// epos_body yuborilmagan, null yoki bo'sh ({} / []) bo'lsa log yozilmaydi.
-	if !req.Error {
-		var eposBody bytes.Buffer
-		if err := json.Compact(&eposBody, req.EposBody); err == nil {
-			if compact := eposBody.String(); compact != "" && compact != "null" && compact != "{}" && compact != "[]" {
-				go s.saveOnecLog(eposResultLogMethod, compact) // fonda — savdo log yozilishini kutmaydi
+	var eposBody bytes.Buffer
+	if err := json.Compact(&eposBody, req.EposBody); err == nil {
+		if compact := eposBody.String(); compact != "" && compact != "null" && compact != "{}" && compact != "[]" {
+			logMethod := eposResultLogMethod
+			if req.Error {
+				logMethod = eposResultErrorLogMethod
 			}
+			go s.saveOnecLog(logMethod, compact) // fonda — savdo log yozilishini kutmaydi
 		}
 	}
 
@@ -911,12 +1055,19 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 
 	// Epos response error
 	if req.Error {
+		// Har bir EPOS xatosi saqlanadi (qayta urinishlar ham) — avval faqat birinchisi
+		// (stage < 5) yozilardi va keyingi urinishlarning sababi ko'rinmasdi.
+		// status=0: fiskal ma'lumot faqat status=1 qatordan olinadi (getFiscalDataBySaleId) —
+		// xato qatori muvaffaqiyatli chekni hech qachon "yopib" qo'ymasligi kerak.
+		req.Status = 0
+		err = s.SaveEposResponse(ctx, req)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+
+		// Stage faqat chek hali yuborilmagan bo'lsa 5 ga o'tadi (oldingidek)
 		if sale.Stage < constants.SaleStageOfdCancelled {
-			err = s.SaveEposResponse(ctx, req)
-			if err != nil {
-				_ = tx.Rollback()
-				return nil, err
-			}
 			updates := map[string]any{
 				"stage":      constants.SaleStageOfdCancelled,
 				"updated_at": time.Now(),
@@ -975,9 +1126,27 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 	}
 
 	isOnlineOrder := sale.ServiceType == constants.ServiceTypeUzum || sale.ServiceType == constants.ServiceTypeNoor
-	// So'rovdagi fiskal belgi faqat chek hali soliqqa yuborilmagan (stage < 6) bo'lsa majburiy.
-	// Stage >= 6 da fiskal ma'lumot epos_responses dan olinadi (pastdagi else tarmog'i).
-	if sale.Stage < constants.SaleStageOfdSent && fiscal.FiscalSign == "" && !isOnlineOrder {
+
+	// Fiskal ma'lumot (chek) bu sotuv uchun allaqachon saqlanganmi.
+	// Eski oqim: stage >= 6 — saqlangan. Yangi oqim (PAYMENT_BEFORE_OFD): to'lov /final da o'tadi,
+	// sotuv stage 7/8 da bo'ladi, chek esa hali yuborilmagan — fiscal_sign bo'yicha aniqlanadi.
+	entryStage := sale.Stage
+	fiscalSaved := sale.Stage >= constants.SaleStageOfdSent
+	if sale.Stage == constants.SaleStagePayWaiting || sale.Stage == constants.SaleStagePayFinished {
+		var savedSign string
+		if err := tx.WithContext(ctx).Raw(
+			`SELECT COALESCE(fiscal_sign, '') FROM sales WHERE id = ?`, sale.Id,
+		).Scan(&savedSign).Error; err != nil {
+			s.log.Errorf("could not get fiscal_sign for sale %s: %v", sale.Id, err)
+			_ = tx.Rollback()
+			return nil, domain.InternalServerError
+		}
+		fiscalSaved = savedSign != ""
+	}
+
+	// So'rovdagi fiskal belgi faqat chek hali saqlanmagan bo'lsa majburiy.
+	// Saqlangan bo'lsa fiskal ma'lumot epos_responses dan olinadi (pastdagi else tarmog'i).
+	if !fiscalSaved && fiscal.FiscalSign == "" && !isOnlineOrder {
 		_ = tx.Rollback()
 		return nil, domain.FiscalSignRequiredError
 	}
@@ -1007,7 +1176,7 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 	// ketgan — shu maydonlar alohida saqlanadi, qayta urinishda chek ikkinchi marta ketmaydi.
 	var ofdSentUpdates map[string]any
 
-	if sale.Stage < constants.SaleStageOfdSent {
+	if !fiscalSaved {
 		req.Status = 1
 		err = s.SaveEposResponse(ctx, req)
 		if err != nil {
@@ -1015,7 +1184,10 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 			return nil, err
 		}
 
-		updates["stage"] = constants.SaleStageOfdSent
+		// Stage pasaytirilmaydi: yangi oqimda sotuv 7/8 da keladi (to'lov allaqachon /final da)
+		if sale.Stage < constants.SaleStageOfdSent {
+			updates["stage"] = constants.SaleStageOfdSent
+		}
 		updates["fiscal_sign"] = fiscal.FiscalSign
 		updates["check_url"] = fiscal.QrCodeUrl
 		updates["is_sent_to_tax"] = fiscal.FiscalSign != ""
@@ -1029,7 +1201,9 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 		}
 
 		// Update sale object for next stages
-		sale.Stage = constants.SaleStageOfdSent
+		if sale.Stage < constants.SaleStageOfdSent {
+			sale.Stage = constants.SaleStageOfdSent
+		}
 
 		// Clear updates for next stages
 		ofdSentUpdates = updates
@@ -1049,11 +1223,21 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 		}
 	}
 
+	// Yangi oqim: to'lov natijasi noma'lum (stage=7) — chek saqlandi, lekin qayta to'lanmaydi
+	// (aks holda mijozdan ikki marta yechiladi). Holat /final orqali tekshiriladi.
+	if sale.Stage == constants.SaleStagePayWaiting {
+		if err = tx.Commit().Error; err != nil {
+			s.log.Errorf("could not commit epos-result for pending payment sale %s: %v", sale.Id, err)
+			return nil, domain.InternalServerError
+		}
+		return nil, domain.NewError(http.StatusAccepted, "payment.pending")
+	}
+
 	// Stage 2: Handle Payment (stages 7-8)
 	if sale.Stage < constants.SaleStagePayFinished {
 		payCtx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)
 		defer cancel()
-		err = s.Payment(payCtx, tx, sale, &fiscal)
+		_, err = s.Payment(payCtx, tx, sale, &fiscal)
 		if err != nil {
 			_ = tx.Rollback()
 			// Onlayn to'lov (Payme/Click/Alif) o'tmadi, lekin chek soliqqa yuborilgan:
@@ -1138,6 +1322,12 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 		if sale.ServiceType == constants.ServiceTypeNoor {
 			go s.SendNoorOrderCompleted(sale.Id)
 		}
+	}
+
+	// Yangi oqim: to'lov /final da (fiskal ma'lumotsiz) o'tgan — Payme chekiga fiskal ma'lumot
+	// endi yuboriladi. Eski oqimda buni CreateReceiptAndPay o'zi qiladi.
+	if entryStage == constants.SaleStagePayFinished {
+		s.sendPaymeFiscalAsync(*sale, fiscal)
 	}
 
 	return res, nil
@@ -2239,7 +2429,10 @@ func (s *Services) GetSaleById(ctx context.Context, saleId string) (*domain.Sale
 
 func (s *Services) GetSaleByIdWithLocking(ctx context.Context, tx *gorm.DB, saleId string) (*domain.Sale, error) {
 	var sale domain.Sale
-	err := tx.WithContext(ctx).Take(&sale, "id = ?", saleId).Clauses(clause.Locking{Strength: "UPDATE"}).Error
+	// Clauses Take'dan OLDIN bo'lishi shart: Take so'rovni darhol bajaradi, keyingi Clauses e'tiborsiz
+	// qoladi (avval shunday edi — FOR UPDATE umuman qo'yilmasdi). /final ichida onlayn to'lov bo'lgani
+	// uchun haqiqiy qulf kerak: ikki marta bosilgan /final ikki marta pul yechmasligi kerak.
+	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sale, "id = ?", saleId).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.NotFoundError
