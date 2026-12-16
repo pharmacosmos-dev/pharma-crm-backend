@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"encoding/json"
+
 	"github.com/pharma-crm-backend/domain/constants"
 )
 
@@ -33,7 +35,9 @@ func NewPaymePayloadWrapperWithId[T any](id int, method string, params T) PaymeP
 type PaymeResponseError struct {
 	Message string `json:"message"`
 	Code    int    `json:"code"`
-	Data    string `json:"data"`
+	// Data — Payme har xil turda yuboradi: matn yoki obyekt ({"trace_id": "..."}).
+	// string bo'lganda obyekt kelsa butun javob o'qilmay qolardi (kod va xabar yo'qolardi).
+	Data json.RawMessage `json:"data,omitempty"`
 }
 
 type PaymeResponseWrapper[T any] struct {

@@ -504,6 +504,12 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 		return res, nil
 	}
 
+	// Shu sotuv uchun parallel /final yoki /epos-result bo'lsa — 409 (ikki marta to'lov yo'q)
+	if err := s.lockSalePayment(ctx, tx, sale.Id); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+
 	// check payment types
 	if len(req.PaymentTypes) == 0 {
 		_ = tx.Rollback()
@@ -1051,6 +1057,14 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 	if utils.In(sale.Stage, constants.FinishedSaleStages...) {
 		_ = tx.Rollback()
 		return nil, domain.SaleIsClosedError
+	}
+
+	// Shu sotuv uchun parallel /final yoki /epos-result bo'lsa — 409 (ikki marta to'lov yo'q)
+	if sale.SaleType != constants.SaleTypeReturn {
+		if err := s.lockSalePayment(ctx, tx, sale.Id); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
 	}
 
 	// Epos response error
@@ -2427,12 +2441,33 @@ func (s *Services) GetSaleById(ctx context.Context, saleId string) (*domain.Sale
 	return &sale, nil
 }
 
+// lockSalePayment — bitta sotuv uchun /sale/final va /sale/epos-result bir vaqtda ishlamasligi uchun
+// tranzaksiya darajasidagi advisory lock (commit/rollback'da o'zi bo'shaydi). Qator qulfidan farqli
+// ravishda sales qatoriga tegmaydi — s.db orqali yozuvlarni to'xtatmaydi. Band bo'lsa kutmaydi:
+// 409 qaytadi (ikki marta bosilgan tugma ikki marta pul yechmaydi).
+func (s *Services) lockSalePayment(ctx context.Context, tx *gorm.DB, saleId string) error {
+	var locked bool
+	if err := tx.WithContext(ctx).Raw(
+		`SELECT pg_try_advisory_xact_lock(hashtext('sale_payment'), hashtext(?))`, saleId,
+	).Scan(&locked).Error; err != nil {
+		s.log.Errorf("could not take payment lock for sale %s: %v", saleId, err)
+		return domain.InternalServerError
+	}
+	if !locked {
+		s.log.Warnf("sale %s is already being finalized by another request", saleId)
+		return domain.NewError(http.StatusConflict, "sale.payment.in_progress")
+	}
+	return nil
+}
+
 func (s *Services) GetSaleByIdWithLocking(ctx context.Context, tx *gorm.DB, saleId string) (*domain.Sale, error) {
 	var sale domain.Sale
-	// Clauses Take'dan OLDIN bo'lishi shart: Take so'rovni darhol bajaradi, keyingi Clauses e'tiborsiz
-	// qoladi (avval shunday edi — FOR UPDATE umuman qo'yilmasdi). /final ichida onlayn to'lov bo'lgani
-	// uchun haqiqiy qulf kerak: ikki marta bosilgan /final ikki marta pul yechmasligi kerak.
-	err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&sale, "id = ?", saleId).Error
+	// DIQQAT: Clauses Take'dan KEYIN turgani uchun FOR UPDATE amalda qo'yilmaydi. Buni "tuzatib" bo'lmaydi:
+	// chaqiruvchilar (EposResult va b.) qulf ichida s.db orqali (tx'dan tashqari) shu sotuvga bog'liq
+	// yozuvlar qiladi (epos_responses FK, updateSaleFields) — haqiqiy qator qulfi ularni o'zi bilan
+	// deadlock'ga olib keladi (test serverda epos-result 30 s osilib qoldi). Parallel to'lovdan himoya —
+	// lockSalePayment (advisory lock, qatorni qulflamaydi).
+	err := tx.WithContext(ctx).Take(&sale, "id = ?", saleId).Clauses(clause.Locking{Strength: "UPDATE"}).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, domain.NotFoundError
