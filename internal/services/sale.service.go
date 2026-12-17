@@ -515,6 +515,21 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res
 		return nil, err
 	}
 
+	// To'lov allaqachon boshlangan (7) yoki o'tgan (8) sotuv: to'lov turlari so'rovdan EMAS, bazadagi
+	// summalardan olinadi. F5 dan keyin frontendda ro'yxat bo'lmaydi va payment.type.required chiqardi;
+	// summalar bu holatda baribir o'zgarmaydi. Tiklangan turlar javobda qaytadi (EPOS cheki uchun).
+	paymentStarted := sale.Stage == constants.SaleStagePayWaiting || sale.Stage == constants.SaleStagePayFinished
+	var savedPaymentTypes []domain.FinalPaymentType
+	if paymentStarted {
+		savedPaymentTypes, err = s.paymentTypesFromSale(ctx, tx, sale)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		req.PaymentTypes = savedPaymentTypes
+		req.TotalAmount = sale.TotalAmount
+	}
+
 	// check payment types
 	if len(req.PaymentTypes) == 0 {
 		_ = tx.Rollback()
@@ -546,6 +561,11 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res
 	var customerBalance float64 = 0.00
 	if sale.Customer != nil {
 		customerBalance = sale.Customer.Balance
+	}
+	// Stage 7/8: loyalty summasi /final birinchi o'tganda tekshirilgan va saqlangan; F5 dan keyin mijoz
+	// kartasi yuborilmasa balans 0 bo'lib, tekshiruv yiqilmasligi kerak.
+	if paymentStarted {
+		customerBalance = math.Max(customerBalance, sale.LoyaltyCard)
 	}
 	// check sale amount and validate payment types (now with locked cart items)
 	req, err = s.matchingPaymentTypeSum(ctx, tx, req, customerBalance)
@@ -772,7 +792,11 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res
 		if err := s.sendDmedAfterPayment(ctx, sale, req); err != nil {
 			return nil, err
 		}
-		return s.GetDatasByMarkings(ctx, s.db, req.MarkingData)
+		res, err = s.GetDatasByMarkings(ctx, s.db, req.MarkingData)
+		if res != nil {
+			res.PaymentTypes = savedPaymentTypes
+		}
+		return res, err
 	} else {
 		if sale.Stage < constants.SaleStagePayFinished {
 			if req.OtpCode != "" {
@@ -888,6 +912,9 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res
 		_ = tx.Rollback()
 		return res, err
 	}
+	if paymentStarted && res != nil {
+		res.PaymentTypes = savedPaymentTypes
+	}
 
 	if err = tx.Commit().Error; err != nil {
 		s.log.Errorf("could not commit finalize sale transaction: %v", err)
@@ -904,6 +931,56 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res
 		}
 	}
 
+	return res, nil
+}
+
+// paymentTypesFromSale — sotuvning bazadagi summalaridan /final to'lov turlarini tiklaydi
+// (payment_type_id — payment_types.front_name bo'yicha, GetSales filtridagi moslik bilan bir xil).
+// Naqd summa qaytimsiz (sotuvda saqlangani — qaytim ayirilgan), shuning uchun yig'indi = sotuv summasi.
+func (s *Services) paymentTypesFromSale(ctx context.Context, tx *gorm.DB, sale *domain.Sale) ([]domain.FinalPaymentType, error) {
+	var rows []struct {
+		ID        string `gorm:"column:id"`
+		FrontName string `gorm:"column:front_name"`
+	}
+	if err := tx.WithContext(ctx).Raw(`SELECT id, front_name FROM payment_types`).Scan(&rows).Error; err != nil {
+		s.log.Errorf("could not get payment types for sale %s: %v", sale.Id, err)
+		return nil, domain.InternalServerError
+	}
+	ids := make(map[string]string, len(rows))
+	for _, r := range rows {
+		ids[r.FrontName] = r.ID
+	}
+	idOf := func(names ...string) string {
+		for _, n := range names {
+			if id, ok := ids[n]; ok {
+				return id
+			}
+		}
+		return ""
+	}
+
+	var res []domain.FinalPaymentType
+	add := func(amount float64, typ, appType string, names ...string) {
+		if amount > 0 {
+			res = append(res, domain.FinalPaymentType{
+				PaymentTypeID: idOf(names...),
+				Amount:        amount,
+				Type:          typ,
+				AppType:       appType,
+			})
+		}
+	}
+	add(sale.Cash, constants.PaymentTypeCash, "", "cash")
+	add(sale.Humo, constants.PaymentTypeCard, constants.PaymentTypeHumo, "humo")
+	add(sale.Uzcard, constants.PaymentTypeCard, constants.PaymentTypeUzcard, "uzcard")
+	add(sale.UnifiedQr, constants.PaymentTypeCard, constants.PaymentTypeUnifiedQr, "unified_qr", constants.PaymentTypeYagonaQr)
+	add(sale.Click, constants.PaymentTypeApp, constants.PaymentTypeClick, "click")
+	add(sale.Payme, constants.PaymentTypeApp, constants.PaymentTypePayme, "payme")
+	add(sale.Alif, constants.PaymentTypeApp, constants.PaymentTypeAlif, "alif")
+	add(sale.Uzum, constants.PaymentTypeApp, constants.PaymentTypeUzum, "uzum")
+	add(sale.UzumTezKor, constants.PaymentTypeOnlineOrder, constants.PaymentTypeUzumTezkor, "uzumtezkor")
+	add(sale.Noor, constants.PaymentTypeOnlineOrder, constants.PaymentTypeNoor, "noor")
+	add(sale.LoyaltyCard, constants.PaymentTypeLoyaltyCard, "", "loyalty_card")
 	return res, nil
 }
 

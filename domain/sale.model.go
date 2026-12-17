@@ -516,6 +516,10 @@ type BarcodeResponse struct {
 
 type MarkingItemsResponse struct {
 	Items []BarcodeResponse `json:"items"`
+	// PaymentTypes — faqat to'lov allaqachon boshlangan/o'tgan sotuvda (stage 7/8): bazadagi summalardan
+	// tiklangan to'lov turlari (payment_type_id bilan). Frontend EPOS chekini shulardan tuzadi
+	// (F5 dan keyin ekranda to'lov turlari bo'lmaydi).
+	PaymentTypes []FinalPaymentType `json:"payment_types,omitempty"`
 }
 
 type OnlineOrderDto struct {
