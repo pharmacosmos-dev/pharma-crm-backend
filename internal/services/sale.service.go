@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -454,12 +455,16 @@ const (
 )
 
 // finalize sale
-func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*domain.MarkingItemsResponse, error) {
+func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res *domain.MarkingItemsResponse, err error) {
 	// start transaction
 	tx := s.db.Begin()
 	defer func() {
 		if r := recover(); r != nil {
 			_ = tx.Rollback()
+			// Panic yutilmaydi: avval (nil, nil) qaytib, frontend 200 olardi va hech narsa saqlanmagan
+			// sotuvni EPOS'ga yuborardi. Endi 500 qaytadi, sababi javobda ham, logda ham (stack bilan).
+			s.log.Errorf("panic in FinalizeSale for sale %s: %v\n%s", req.SaleId, r, debug.Stack())
+			res, err = nil, domain.NewError(http.StatusInternalServerError, fmt.Sprintf("panic: %v", r))
 		}
 	}()
 
@@ -628,6 +633,12 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 
 	if req.TaxFree {
 		sale = s.getSalePayAmounts(sale, req)
+		// Kassir kiritgan QR / OTP to'lovga uzatiladi: avval tax_free da u na sotuvga, na Payment() ga
+		// yetib borardi — Click/Payme'ga bo'sh otp_data / token ketardi (test serverda tasdiqlangan).
+		if req.OtpCode != "" {
+			sale.OtpCode = req.OtpCode
+			updates["otp_code"] = req.OtpCode
+		}
 		if sale.Stage < constants.SaleStagePayFinished {
 			payCtx, cancel := context.WithTimeout(context.Background(), time.Second*60)
 			defer cancel()
@@ -746,12 +757,22 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 			}
 			return nil, domain.NewError(http.StatusFailedDependency, "payment.not.completed")
 		}
-		if err := sendDmed(); err != nil {
+		// Pul yechilgani tasdiqlandi — payNow dagidek stage=8 DARHOL commit qilinadi, DMED undan keyin:
+		// DMED ishlamasa ham sotuv "to'lov noma'lum" (7) da qolmaydi, qayta urinishda faqat DMED takrorlanadi.
+		updates["stage"] = constants.SaleStagePayFinished
+		updates["updated_at"] = time.Now()
+		if err := s.updateSaleFields(ctx, tx, sale.Id, updates); err != nil {
 			_ = tx.Rollback()
 			return nil, err
 		}
-		updates["stage"] = constants.SaleStagePayFinished
-		updates["updated_at"] = time.Now()
+		if err := tx.Commit().Error; err != nil {
+			s.log.Errorf("could not commit resolved payment for sale %s: %v", sale.Id, err)
+			return nil, domain.InternalServerError
+		}
+		if err := s.sendDmedAfterPayment(ctx, sale, req); err != nil {
+			return nil, err
+		}
+		return s.GetDatasByMarkings(ctx, s.db, req.MarkingData)
 	} else {
 		if sale.Stage < constants.SaleStagePayFinished {
 			if req.OtpCode != "" {
@@ -862,7 +883,7 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (*do
 		}
 	}
 
-	res, err := s.GetDatasByMarkings(ctx, tx, req.MarkingData)
+	res, err = s.GetDatasByMarkings(ctx, tx, req.MarkingData)
 	if err != nil {
 		_ = tx.Rollback()
 		return res, err
@@ -1026,7 +1047,7 @@ func (s *Services) FinalizeReturnSale(ctx context.Context, tx *gorm.DB, req *dom
 }
 
 // epos result
-func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseRequest, user *domain.EmployeeClaims) (*domain.Sale, error) {
+func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseRequest, user *domain.EmployeeClaims) (res *domain.Sale, err error) {
 	// Normalize response_data and update req.Error/Status if needed
 	responseDataStr, err := s.normalizeEposResponse(req)
 	if err != nil {
@@ -1057,6 +1078,9 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 	defer func() {
 		if r := recover(); r != nil {
 			_ = tx.Rollback()
+			// Panic yutilmaydi (avval (nil, nil) — frontend 200 olardi): 500, sababi javobda ham, logda ham
+			s.log.Errorf("panic in EposResult for sale %s: %v\n%s", req.SaleId, r, debug.Stack())
+			res, err = nil, domain.NewError(http.StatusInternalServerError, fmt.Sprintf("panic: %v", r))
 		}
 	}()
 
@@ -1325,7 +1349,7 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 	}
 
 	// Create new sale for next operation
-	res, err := s.CreateSale(ctx, tx, &domain.SaleRequest{
+	res, err = s.CreateSale(ctx, tx, &domain.SaleRequest{
 		EmployeeId:         user.UserId,
 		StoreId:            sale.StoreId,
 		CashBoxOperationId: sale.CashBoxOperationId,

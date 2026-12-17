@@ -77,6 +77,12 @@ func (s *Services) GetPrescriptionsFromDMED(patientId, safeCode string) ([]domai
 
 func (s *Services) DmedGiveReceipt(cartItems []domain.CartItemForDMED, markingData []domain.MarkingData, employeeName, prescriptionID, action string) error {
 	for i, cartItem := range cartItems {
+		// Har bir cart_item uchun marking_data (DMED retsept id'si) bo'lishi shart. Avval tekshirilmasdi:
+		// bo'sh marking_data da markingData[i] panic berardi.
+		if i >= len(markingData) {
+			s.log.Errorf("dmed: marking_data missing for cart item %s (%d items, %d marking_data)", cartItem.ID, len(cartItems), len(markingData))
+			return domain.NewError(http.StatusBadRequest, "dmed.marking_data.required")
+		}
 		q := cartItem.Quantity
 		uq := cartItem.UnitQuantity
 		j := 0
