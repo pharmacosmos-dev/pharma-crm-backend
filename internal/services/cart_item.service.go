@@ -819,7 +819,8 @@ func (s *Services) UpdateCartItemMarkings(ctx context.Context, id string, req *d
 
 	// check if sale is completed
 	// check sale status
-	if !utils.In(sale.Stage, constants.PendingSaleStages...) {
+	// stage 8 (to'lov o'tgan, savdo hali yakunlanmagan) da ham markirovka qo'shish mumkin.
+	if !utils.In(sale.Stage, constants.PendingSaleStages...) && sale.Stage != constants.SaleStagePayFinished {
 		return domain.SaleIsClosedError
 	}
 
