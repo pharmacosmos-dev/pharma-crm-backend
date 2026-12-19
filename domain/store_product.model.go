@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"time"
+	"github.com/pharma-crm-backend/pkg/utils"
+)
 
 // StoreProduct structure
 type StoreProduct struct {
@@ -63,35 +66,36 @@ type StoreProductRequest struct {
 
 // StoreProductResponse structure for getting searching stores' products
 type StoreProductResponse struct {
-	ID                  string     `gorm:"id" json:"id"`
-	ProductID           string     `gorm:"product_id" json:"product_id"`
-	ProductMaterialCode int        `gorm:"product_material_code" json:"product_material_code"`
-	MnnCode             string     `gorm:"mnn_code" json:"mnn_code"`
-	HasMnnAnalogs       bool       `gorm:"has_mnn_analogs" json:"has_mnn_analogs"`
-	StoreID             string     `gorm:"store_id" json:"store_id"`
-	Quantity            string     `gorm:"quantity" json:"quantity"`
-	Barcode             string     `gorm:"barcode" json:"barcode"`
-	IsMarking           bool       `gorm:"is_marking" json:"is_marking"`
-	PackQuantity        int        `gorm:"pack_quantity" json:"pack_quantity"`
-	UnitQuantity        int        `gorm:"unit_quantity" json:"unit_quantity"`
-	UQuantity           int        `gorm:"u_quantity" json:"-"`
-	UnitPerPack         int        `gorm:"unit_per_pack" json:"unit_per_pack"`
-	RequiresPrescription bool       `gorm:"requires_prescription" json:"requires_prescription"`
-	SmallQuantity       int        `gorm:"small_quantity" json:"small_quantity"`
-	RetailPrice         float64    `gorm:"retail_price" json:"retail_price"`
-	ExpireDate          *time.Time `gorm:"expire_date" json:"expire_date"`
-	ExpireDay           int        `gorm:"expire_day" json:"expire_day"`
-	CreatedAt           *time.Time `gorm:"created_at" json:"created_at"`
-	UpdatedAt           *time.Time `gorm:"updated_at" json:"updated_at"`
-	Name                string     `gorm:"name" json:"name"`
-	ProducerName        string     `gorm:"producer_name" json:"producer_name"`
-	UnitName            string     `gorm:"unit_name" json:"unit_name"`
-	ShortName           string     `gorm:"short_name" json:"short_name"`
-	BonusAmount         float64    `gorm:"bonus_amount" json:"bonus_amount"`
-	BonusPercent        int        `gorm:"bonus_percent" json:"bonus_percent"`
-	BonusStartDate      *time.Time `gorm:"bonus_start_date" json:"-"`
-	BonusEndDate        *time.Time `gorm:"bonus_end_date" json:"-"`
-	CategoryName        string     `gorm:"category_name" json:"category_name"`
+	ID                   string            `gorm:"id" json:"id"`
+	ProductID            string            `gorm:"product_id" json:"product_id"`
+	ProductMaterialCode  int               `gorm:"product_material_code" json:"product_material_code"`
+	MnnCode              string            `gorm:"mnn_code" json:"mnn_code"`
+	HasMnnAnalogs        bool              `gorm:"has_mnn_analogs" json:"has_mnn_analogs"`
+	Photos               utils.StringArray `gorm:"photos;type:text[]" json:"photos"`
+	StoreID              string            `gorm:"store_id" json:"store_id"`
+	Quantity             string            `gorm:"quantity" json:"quantity"`
+	Barcode              string            `gorm:"barcode" json:"barcode"`
+	IsMarking            bool              `gorm:"is_marking" json:"is_marking"`
+	PackQuantity         int               `gorm:"pack_quantity" json:"pack_quantity"`
+	UnitQuantity         int               `gorm:"unit_quantity" json:"unit_quantity"`
+	UQuantity            int               `gorm:"u_quantity" json:"-"`
+	UnitPerPack          int               `gorm:"unit_per_pack" json:"unit_per_pack"`
+	RequiresPrescription bool              `gorm:"requires_prescription" json:"requires_prescription"`
+	SmallQuantity        int               `gorm:"small_quantity" json:"small_quantity"`
+	RetailPrice          float64           `gorm:"retail_price" json:"retail_price"`
+	ExpireDate           *time.Time        `gorm:"expire_date" json:"expire_date"`
+	ExpireDay            int               `gorm:"expire_day" json:"expire_day"`
+	CreatedAt            *time.Time        `gorm:"created_at" json:"created_at"`
+	UpdatedAt            *time.Time        `gorm:"updated_at" json:"updated_at"`
+	Name                 string            `gorm:"name" json:"name"`
+	ProducerName         string            `gorm:"producer_name" json:"producer_name"`
+	UnitName             string            `gorm:"unit_name" json:"unit_name"`
+	ShortName            string            `gorm:"short_name" json:"short_name"`
+	BonusAmount          float64           `gorm:"bonus_amount" json:"bonus_amount"`
+	BonusPercent         int               `gorm:"bonus_percent" json:"bonus_percent"`
+	BonusStartDate       *time.Time        `gorm:"bonus_start_date" json:"-"`
+	BonusEndDate         *time.Time        `gorm:"bonus_end_date" json:"-"`
+	CategoryName         string            `gorm:"category_name" json:"category_name"`
 }
 
 // StoreProductBarcodeRequest structure for getting store product by barcode

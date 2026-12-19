@@ -904,6 +904,7 @@ func storeProductSearchSelectFields() []string {
 		"sp.updated_at",
 
 		"p.name",
+		"p.photos",
 		"p.mnn_code",
 		"b.barcode",
 		"b.is_marking",
