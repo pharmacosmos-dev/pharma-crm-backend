@@ -1780,6 +1780,13 @@ func (s *Services) ReverseInventoryUpdate(ctx context.Context, tx *gorm.DB, sale
 	return nil
 }
 
+// amountsEqual: so'm summalari tiyin aniqligida teng. To'lov turlari float64 da qo'shilganda
+// qoldiq paydo bo'ladi (73000 + 84453.33 = 157453.33000000002) — u farq hisoblanmaydi,
+// 1 tiyinlik haqiqiy farq esa baribir farq.
+func amountsEqual(a, b float64) bool {
+	return math.Round(a*100) == math.Round(b*100)
+}
+
 func (s *Services) matchingPaymentTypeSum(ctx context.Context, tx *gorm.DB, req *domain.FinalSale, balance float64) (*domain.FinalSale, error) {
 	var sum float64
 	for _, item := range req.PaymentTypes {
@@ -1825,7 +1832,7 @@ func (s *Services) matchingPaymentTypeSum(ctx context.Context, tx *gorm.DB, req 
 	if err != nil {
 		return req, err
 	}
-	if sum != cartItemSum || req.TotalAmount != cartItemSum || req.TotalAmount != sum {
+	if !amountsEqual(sum, cartItemSum) || !amountsEqual(req.TotalAmount, cartItemSum) || !amountsEqual(req.TotalAmount, sum) {
 		s.log.Warn("cartItemSum: %v, paymentTypeSum: %v, req.TotalAmount: %v", cartItemSum, sum, req.TotalAmount)
 		return req, domain.InvalidSaleAmount
 	}
@@ -3185,7 +3192,7 @@ func (s *Services) GetPendingSales(ctx context.Context, params *domain.SaleQuery
 		Joins("LEFT JOIN customers ON s.customer_id = customers.id")
 
 	// filters
-	qb = qb.Where("s.stage IN (?)", []int{constants.SaleStageOfdWaiting, constants.SaleStageOfdSent, constants.SaleStagePayWaiting, constants.SaleStagePayFinished}).
+	qb = qb.Where("s.stage IN (?)", []int{constants.SaleStagePayFinished}).
 		Where("EXISTS (SELECT 1 FROM cart_items ci WHERE ci.sale_id = s.id)")
 
 	if params.Cash {
