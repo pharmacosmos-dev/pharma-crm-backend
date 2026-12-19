@@ -619,8 +619,11 @@ func (s *Services) QuickAddReserveDetail(
 
 // region Onec
 
-func (s *Services) TakeStoreReserveForOnec(ctx context.Context, storeCode int) (*domain.Reserve, error) {
-	var reserve domain.Reserve
+// TakeStoreReserveForOnec — do'konning menejer tekshirgan ('checked') BARCHA hujjatlarini
+// qatorlari bilan qaytaradi va o'sha tranzaksiyada 'done' qiladi (eskisi birinchi).
+// Tayyor hujjat bo'lmasa 404.
+func (s *Services) TakeStoreReserveForOnec(ctx context.Context, storeCode int) ([]domain.Reserve, error) {
+	reserves := []domain.Reserve{}
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var storeId string
@@ -632,45 +635,51 @@ func (s *Services) TakeStoreReserveForOnec(ctx context.Context, storeCode int) (
 			return domain.InternalServerError
 		}
 
-		// 1C faqat menejer tekshirgan ('checked') hujjatni oladi. Bir nechta yig'ilib qolsa
-		// eng eskisidan boshlab beriladi — har chaqiruvda bittadan, hech biri tushib qolmaydi.
+		// 1C faqat menejer tekshirgan ('checked') hujjatlarni oladi — hammasi birdaniga.
 		// SKIP LOCKED: parallel ikki chaqiruv bitta hujjatni ikki marta olmaydi.
-		var reserveId string
-		err := tx.Raw(`
+		var reserveIds []string
+		if err := tx.Raw(`
 			SELECT id FROM reserves
 			WHERE store_id = ? AND status = ?
 			ORDER BY created_at ASC
-			LIMIT 1
 			FOR UPDATE SKIP LOCKED
-		`, storeId, constants.GeneralStatusChecked).Row().Scan(&reserveId)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				// Do'konda 1C uchun tayyor (checked) hujjat yo'q.
-				return domain.NotFoundError
-			}
-			s.log.Errorf("reserve: could not find checked document of store %d: %v", storeCode, err)
+		`, storeId, constants.GeneralStatusChecked).Scan(&reserveIds).Error; err != nil {
+			s.log.Errorf("reserve: could not find checked documents of store %d: %v", storeCode, err)
 			return domain.InternalServerError
+		}
+		if len(reserveIds) == 0 {
+			// Do'konda 1C uchun tayyor (checked) hujjat yo'q.
+			return domain.NotFoundError
 		}
 
 		if err := tx.Exec(`
 			UPDATE reserves
 			SET status = ?, completed_at = NOW(), updated_at = NOW()
-			WHERE id = ?
-		`, constants.GeneralStatusDone, reserveId).Error; err != nil {
-			s.log.Errorf("reserve: could not complete document %s: %v", reserveId, err)
+			WHERE id IN ?
+		`, constants.GeneralStatusDone, reserveIds).Error; err != nil {
+			s.log.Errorf("reserve: could not complete documents %v: %v", reserveIds, err)
 			return domain.InternalServerError
 		}
 
-		// Hujjat va qatorlari yangilangan holatda (status = done) o'qiladi.
-		if err := tx.Raw(reserveSelectSQL+` WHERE r.id = ?`, reserveId).Scan(&reserve).Error; err != nil {
-			s.log.Errorf("reserve: could not read document %s: %v", reserveId, err)
+		// Hujjatlar va qatorlari yangilangan holatda (status = done) o'qiladi.
+		if err := tx.Raw(reserveSelectSQL+` WHERE r.id IN ? ORDER BY r.created_at ASC`, reserveIds).
+			Scan(&reserves).Error; err != nil {
+			s.log.Errorf("reserve: could not read documents %v: %v", reserveIds, err)
 			return domain.InternalServerError
 		}
 
-		if err := tx.Raw(reserveDetailSelectSQL+` WHERE d.reserve_id = ? ORDER BY d.created_at ASC, d.id ASC`, reserveId).
-			Scan(&reserve.Details).Error; err != nil {
-			s.log.Errorf("reserve: could not read details of %s: %v", reserveId, err)
+		var details []domain.ReserveDetail
+		if err := tx.Raw(reserveDetailSelectSQL+` WHERE d.reserve_id IN ? ORDER BY d.created_at ASC, d.id ASC`, reserveIds).
+			Scan(&details).Error; err != nil {
+			s.log.Errorf("reserve: could not read details of %v: %v", reserveIds, err)
 			return domain.InternalServerError
+		}
+		byReserve := make(map[string][]domain.ReserveDetail, len(reserves))
+		for _, d := range details {
+			byReserve[d.ReserveId] = append(byReserve[d.ReserveId], d)
+		}
+		for i := range reserves {
+			reserves[i].Details = byReserve[reserves[i].Id]
 		}
 
 		return nil
@@ -679,10 +688,12 @@ func (s *Services) TakeStoreReserveForOnec(ctx context.Context, storeCode int) (
 		return nil, err
 	}
 
-	s.log.Infof("reserve %s (store_code=%d) taken by 1C: %d products, %.2f total",
-		reserve.DokNumber, storeCode, reserve.TotalProductCount, reserve.TotalQuantity)
+	for _, r := range reserves {
+		s.log.Infof("reserve %s (store_code=%d) taken by 1C: %d products, %.2f total",
+			r.DokNumber, storeCode, r.TotalProductCount, r.TotalQuantity)
+	}
 
-	return &reserve, nil
+	return reserves, nil
 }
 
 // region Delete

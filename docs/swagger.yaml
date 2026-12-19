@@ -19930,10 +19930,9 @@ paths:
       consumes:
       - application/json
       description: |-
-        store_code bo'yicha do'konning menejer tekshirgan ('checked') eng eski rezerv hujjatini
-        qatorlari (details) bilan qaytaradi va o'sha zahoti 'done' deb belgilaydi.
+        store_code bo'yicha do'konning menejer tekshirgan ('checked') BARCHA rezerv hujjatlarini
+        qatorlari (details) bilan massiv qilib qaytaradi (eskisi birinchi) va o'sha zahoti 'done' deb belgilaydi.
         Hujjat bir marta beriladi: keyingi so'rovda u qaytmaydi.
-        Bir nechta checked hujjat bo'lsa har so'rovda bittadan, eskisidan boshlab beriladi.
         Tayyor hujjat bo'lmasa 404 qaytadi (xato emas, "hozircha yuboradigan narsa yo'q").
       parameters:
       - description: Store CODE
@@ -19951,7 +19950,9 @@ paths:
             - $ref: '#/definitions/v1.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/domain.Reserve'
+                  items:
+                    $ref: '#/definitions/domain.Reserve'
+                  type: array
               type: object
         "400":
           description: Bad Request

@@ -25178,7 +25178,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "store_code bo'yicha do'konning menejer tekshirgan ('checked') eng eski rezerv hujjatini\nqatorlari (details) bilan qaytaradi va o'sha zahoti 'done' deb belgilaydi.\nHujjat bir marta beriladi: keyingi so'rovda u qaytmaydi.\nBir nechta checked hujjat bo'lsa har so'rovda bittadan, eskisidan boshlab beriladi.\nTayyor hujjat bo'lmasa 404 qaytadi (xato emas, \"hozircha yuboradigan narsa yo'q\").",
+                "description": "store_code bo'yicha do'konning menejer tekshirgan ('checked') BARCHA rezerv hujjatlarini\nqatorlari (details) bilan massiv qilib qaytaradi (eskisi birinchi) va o'sha zahoti 'done' deb belgilaydi.\nHujjat bir marta beriladi: keyingi so'rovda u qaytmaydi.\nTayyor hujjat bo'lmasa 404 qaytadi (xato emas, \"hozircha yuboradigan narsa yo'q\").",
                 "consumes": [
                     "application/json"
                 ],
@@ -25210,7 +25210,10 @@ const docTemplate = `{
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/domain.Reserve"
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.Reserve"
+                                            }
                                         }
                                     }
                                 }
