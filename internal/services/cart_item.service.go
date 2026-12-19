@@ -202,6 +202,7 @@ func (s *Services) FetchCartItems(ctx context.Context, saleId string, limit, off
 		ci.created_at,
 		ci.updated_at,
 		p.name,
+		p.photos,
 		p.id as product_id,
 		p.unit_per_pack,
 		COALESCE(pb2.is_marking, false) AS is_marking,

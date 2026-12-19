@@ -114,6 +114,7 @@ type CartItemResponse struct {
 	CreatedAt          *time.Time        `gorm:"created_at" json:"created_at"`
 	UpdatedAt          *time.Time        `gorm:"updated_at" json:"updated_at"`
 	Name               string            `gorm:"name" json:"name"`
+	Photos             utils.StringArray `gorm:"photos;type:text[]" json:"photos"` // products.photos
 	Markings           utils.StringArray `gorm:"type:text[]" json:"markings"`
 	ProductID          string            `gorm:"product_id" json:"product_id"`
 	Description        string            `gorm:"description" json:"description"`
