@@ -1668,7 +1668,8 @@ sales_data AS (
         sa.completed_at AS created_at,
         st.name AS store_name,
         CASE WHEN sa.sale_type = 'SALE' THEN SUM(ci.unit_quantity) * (-1) ELSE SUM(ci.unit_quantity) END AS quantity,
-		CASE WHEN sa.sale_type = 'SALE' THEN sa.total_amount * (-1) ELSE sa.total_amount END as sum,
+		-- butun chek (sa.total_amount) emas — faqat shu mahsulot qatorlari, chegirma ayrilgan
+		CASE WHEN sa.sale_type = 'SALE' THEN SUM(ci.total_price - ci.discount_amount) * (-1) ELSE SUM(ci.total_price - ci.discount_amount) END AS sum,
         sa.sale_type AS name,
         sa.status,
         NULL::jsonb AS metadata,
