@@ -370,6 +370,130 @@ definitions:
       driver_name:
         type: string
     type: object
+  domain.CourseDetail:
+    properties:
+      category:
+        type: string
+      cover_url:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      is_published:
+        type: boolean
+      lessons:
+        items:
+          $ref: '#/definitions/domain.CourseLessonItem'
+        type: array
+      lessons_count:
+        type: integer
+      modules:
+        items:
+          $ref: '#/definitions/domain.CourseModuleItem'
+        type: array
+      sort_order:
+        type: integer
+      stats:
+        $ref: '#/definitions/domain.CourseStats'
+      title:
+        type: string
+    type: object
+  domain.CourseItem:
+    properties:
+      category:
+        type: string
+      cover_url:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      is_published:
+        type: boolean
+      lessons_count:
+        type: integer
+      sort_order:
+        type: integer
+      title:
+        type: string
+    type: object
+  domain.CourseLessonItem:
+    properties:
+      id:
+        type: string
+      module_id:
+        type: string
+      passing_score:
+        type: integer
+      questions_count:
+        type: integer
+      stats:
+        $ref: '#/definitions/domain.LessonStats'
+      title:
+        type: string
+    type: object
+  domain.CourseModule:
+    properties:
+      course_id:
+        type: string
+      id:
+        type: string
+      sort_order:
+        type: integer
+      title:
+        type: string
+    type: object
+  domain.CourseModuleCreateRequest:
+    properties:
+      course_id:
+        type: string
+      title:
+        type: string
+    required:
+    - course_id
+    - title
+    type: object
+  domain.CourseModuleItem:
+    properties:
+      id:
+        type: string
+      title:
+        type: string
+    type: object
+  domain.CourseModuleUpdateRequest:
+    properties:
+      title:
+        type: string
+    required:
+    - title
+    type: object
+  domain.CourseRequest:
+    properties:
+      category:
+        type: string
+      cover_url:
+        type: string
+      description:
+        type: string
+      is_published:
+        type: boolean
+      sort_order:
+        type: integer
+      title:
+        type: string
+    required:
+    - title
+    type: object
+  domain.CourseStats:
+    properties:
+      assigned_count:
+        type: integer
+      avg_score:
+        type: number
+      completed_count:
+        type: integer
+    type: object
   domain.CreateAttendanceLogRequest:
     properties:
       event_type:
@@ -1235,6 +1359,168 @@ definitions:
       type:
         description: FULL || PARTIAL || IMPORT
         type: string
+    type: object
+  domain.LessonContentBlock:
+    properties:
+      is_enabled:
+        type: boolean
+      type:
+        type: string
+    type: object
+  domain.LessonCreateRequest:
+    properties:
+      course_id:
+        type: string
+      module_id:
+        type: string
+      title:
+        type: string
+    required:
+    - course_id
+    - title
+    type: object
+  domain.LessonDetail:
+    properties:
+      content_blocks:
+        items:
+          $ref: '#/definitions/domain.LessonContentBlock'
+        type: array
+      course_id:
+        type: string
+      course_title:
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      is_required:
+        type: boolean
+      materials:
+        items:
+          $ref: '#/definitions/domain.LessonFile'
+        type: array
+      module_id:
+        type: string
+      passing_score:
+        type: integer
+      presentation:
+        $ref: '#/definitions/domain.LessonFile'
+      questions:
+        items:
+          $ref: '#/definitions/domain.LessonQuestionItem'
+        type: array
+      text_content:
+        type: string
+      title:
+        type: string
+      video:
+        $ref: '#/definitions/domain.LessonFile'
+    type: object
+  domain.LessonFile:
+    properties:
+      name:
+        type: string
+      size:
+        type: integer
+      url:
+        type: string
+    type: object
+  domain.LessonQuestionInput:
+    properties:
+      id:
+        type: string
+      options:
+        items:
+          $ref: '#/definitions/domain.LessonQuestionOptionInput'
+        type: array
+      text:
+        type: string
+    type: object
+  domain.LessonQuestionItem:
+    properties:
+      id:
+        type: string
+      options:
+        items:
+          $ref: '#/definitions/domain.LessonQuestionOptionItem'
+        type: array
+      text:
+        type: string
+    type: object
+  domain.LessonQuestionOptionInput:
+    properties:
+      id:
+        type: string
+      is_correct:
+        type: boolean
+      text:
+        type: string
+    type: object
+  domain.LessonQuestionOptionItem:
+    properties:
+      id:
+        type: string
+      is_correct:
+        type: boolean
+      text:
+        type: string
+    type: object
+  domain.LessonReorderRequest:
+    properties:
+      course_id:
+        type: string
+      lesson_ids:
+        items:
+          type: string
+        type: array
+      module_id:
+        type: string
+    required:
+    - course_id
+    - lesson_ids
+    type: object
+  domain.LessonStats:
+    properties:
+      avg_score:
+        type: number
+      views_count:
+        type: integer
+    type: object
+  domain.LessonUpdateRequest:
+    properties:
+      content_blocks:
+        items:
+          $ref: '#/definitions/domain.LessonContentBlock'
+        type: array
+      description:
+        type: string
+      id:
+        type: string
+      is_required:
+        type: boolean
+      materials:
+        items:
+          $ref: '#/definitions/domain.LessonFile'
+        type: array
+      module_id:
+        type: string
+      passing_score:
+        type: integer
+      presentation:
+        $ref: '#/definitions/domain.LessonFile'
+      questions:
+        items:
+          $ref: '#/definitions/domain.LessonQuestionInput'
+        type: array
+      text_content:
+        type: string
+      title:
+        type: string
+      video:
+        $ref: '#/definitions/domain.LessonFile'
+    required:
+    - passing_score
+    - title
     type: object
   domain.LikiBatchResult:
     properties:
@@ -3326,6 +3612,66 @@ definitions:
     properties:
       unit_quantity:
         type: integer
+    type: object
+  domain.UzqrCheckResponse:
+    properties:
+      error_code:
+        type: integer
+      http_status:
+        type: integer
+      message:
+        type: string
+      ok:
+        type: boolean
+      store_id:
+        type: string
+    type: object
+  domain.UzqrInvoice:
+    properties:
+      amount:
+        type: number
+      card_no:
+        type: string
+      card_type:
+        type: string
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      external_id:
+        type: string
+      id:
+        type: string
+      invoice_id:
+        type: string
+      pay_id:
+        type: string
+      payer_phone:
+        type: string
+      qr_text:
+        type: string
+      sale_id:
+        type: string
+      status:
+        type: integer
+    type: object
+  domain.UzqrInvoiceRequest:
+    properties:
+      amount:
+        example: 125000
+        type: number
+      sale_id:
+        type: string
+    required:
+    - amount
+    - sale_id
+    type: object
+  domain.UzqrSaleRequest:
+    properties:
+      sale_id:
+        type: string
+    required:
+    - sale_id
     type: object
   domain.UzumCancelOrderRequest:
     properties:
@@ -5659,6 +6005,351 @@ paths:
       summary: List companies with stores
       tags:
       - companies
+  /course:
+    post:
+      consumes:
+      - application/json
+      description: title majburiy. cover_url — POST /v1/upload/file javobidagi fayl.
+      parameters:
+      - description: Kurs
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.CourseRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CourseItem'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Create course
+      tags:
+      - course
+  /course-module:
+    post:
+      consumes:
+      - application/json
+      description: Modul kurs oxiriga qo'shiladi.
+      parameters:
+      - description: Modul
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.CourseModuleCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CourseModule'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Create course module
+      tags:
+      - course
+  /course-module/{id}:
+    delete:
+      description: 'Modulni o''chiradi. Darslari o''chirilmaydi: module_id null bo''lib,
+        modulsiz darslar oxiriga o''tadi.'
+      parameters:
+      - description: Module id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete course module
+      tags:
+      - course
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Module id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Yangi nom
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.CourseModuleUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CourseModule'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Rename course module
+      tags:
+      - course
+  /course/{id}:
+    delete:
+      description: Kursni modullari, darslari va test savollari bilan o'chiradi.
+      parameters:
+      - description: Course id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete course
+      tags:
+      - course
+    get:
+      description: |-
+        Kurs modullari va darslari bilan. Modulsiz darslar (module_id: null) birinchi, keyin modullar tartibida.
+        stats — o'quvchilar moduli hali yo'q, hozircha nollar.
+      parameters:
+      - description: Course id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CourseDetail'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Get course
+      tags:
+      - course
+    put:
+      consumes:
+      - application/json
+      description: 'Butun obyektni almashtiradi (yoqish/yashirish ham shu yerda: is_published).'
+      parameters:
+      - description: Course id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Kurs
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.CourseRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.CourseItem'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Update course
+      tags:
+      - course
+  /course/list:
+    get:
+      description: 'Kurslar ro''yxati (yashirinlari ham). Saralash: sort_order o''sish
+        bo''yicha, keyin yaratilgan vaqti.'
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.CourseItem'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: List courses
+      tags:
+      - course
   /customer:
     post:
       consumes:
@@ -13400,6 +14091,223 @@ paths:
       summary: Send Inventory
       tags:
       - Inventory
+  /lesson:
+    post:
+      consumes:
+      - application/json
+      description: 'Dars guruhi (modul yoki modulsiz) oxiriga qo''shiladi. Standart:
+        passing_score 70, is_required true, hamma bloklar yoqilgan.'
+      parameters:
+      - description: Dars
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.LessonCreateRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.LessonDetail'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Create lesson
+      tags:
+      - course
+  /lesson/{id}:
+    delete:
+      parameters:
+      - description: Lesson id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Delete lesson
+      tags:
+      - course
+    get:
+      description: 'Darsning to''liq ma''lumoti: kontent bloklari, fayllar, matn va
+        test savollari.'
+      parameters:
+      - description: Lesson id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.LessonDetail'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Get lesson
+      tags:
+      - course
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Darsni butunlay almashtiradi. questions/options: id bor — yangilanadi, yo'q — yaratiladi, body'da yo'qlari o'chiriladi; massiv tartibi saqlanadi.
+        Har savolda kamida 2 variant va aynan bitta is_correct: true. passing_score 0–100.
+        module_id o'zgarsa dars yangi guruh oxiriga o'tadi.
+      parameters:
+      - description: Lesson id
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Dars
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.LessonUpdateRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.LessonDetail'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Update lesson
+      tags:
+      - course
+  /lesson/reorder:
+    put:
+      consumes:
+      - application/json
+      description: lesson_ids — guruhdagi (course_id + module_id, null — modulsiz)
+        BARCHA darslar yangi tartibda.
+      parameters:
+      - description: Yangi tartib
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.LessonReorderRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: Reorder lessons
+      tags:
+      - course
   /liki/category/list:
     get:
       consumes:
@@ -28135,9 +29043,12 @@ paths:
     post:
       consumes:
       - multipart/form-data
-      description: Upload a file from the request body
+      description: |-
+        Rasm (.jpg .jpeg .png, 20 MB gacha) — avvalgidek token'siz.
+        Обучение fayllari faqat SUPERADMIN token'i bilan: video (.mp4 .webm .mov, 1 GB gacha), taqdimot (.pdf .ppt .pptx) va materiallar (istalgan fayl), 500 MB gacha.
+        Javob data o'ramisiz: {"file_url", "file_name", "file_size"}.
       parameters:
-      - description: Product file
+      - description: Fayl
         in: formData
         name: file
         required: true
@@ -28153,6 +29064,18 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/v1.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/v1.Response'
         "500":
           description: Internal Server Error
           schema:
@@ -28162,6 +29085,147 @@ paths:
       summary: Upload a file
       tags:
       - file upload
+  /uzqr/check:
+    get:
+      description: 'UzQR''ga bo''sh invoice/create yuboriladi: 400 — kalit to''g''ri
+        (ok=true), 401 — kalit yoki INN noto''g''ri.'
+      parameters:
+      - description: dorixona (bo'sh bo'lsa — foydalanuvchining dorixonasi)
+        in: query
+        name: store_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UzqrCheckResponse'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: 'Yagona QR: dorixona kalitini tekshirish'
+      tags:
+      - uzqr
+  /uzqr/invoice:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Shu summadagi kutilayotgan QR bo'lsa o'sha qaytadi; summa o'zgargan bo'lsa eskisi bekor qilinadi.
+        qr_text — QR rasmi shu matndan chiziladi. status: 0 yaratilmoqda, 1 to'lov kutilmoqda, 2 to'landi, 3 rad/bekor.
+        Xatolar: uzqr.not.configured (400), uzqr.sale.already.paid (409), uzqr.request.in_progress (409),
+        uzqr.auth.failed / uzqr.unavailable (424).
+      parameters:
+      - description: sale_id va Yagona QR summasi
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.UzqrInvoiceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UzqrInvoice'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "424":
+          description: Failed Dependency
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: 'Yagona QR: sotuv uchun dinamik QR yaratish'
+      tags:
+      - uzqr
+  /uzqr/invoice/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Javobda status=2 bo'lsa xaridor ulgurib to'lagan — sotuv to'langan
+        deb davom ettiriladi.
+      parameters:
+      - description: sale_id
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/domain.UzqrSaleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UzqrInvoice'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "424":
+          description: Failed Dependency
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: 'Yagona QR: to''lovni kutishni bekor qilish'
+      tags:
+      - uzqr
+  /uzqr/invoice/status:
+    get:
+      description: |-
+        status=2 — to'landi (pay_id bor), /sale/final ga o'tiladi. status=3 — rad etildi / bekor, polling to'xtaydi.
+        UzQR vaqtincha javob bermasa xato emas, oxirgi ma'lum holat qaytadi.
+      parameters:
+      - description: sale id
+        in: query
+        name: sale_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/v1.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UzqrInvoice'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/v1.Response'
+      security:
+      - BearerAuth: []
+      summary: 'Yagona QR: to''lov holati (polling, har 3 soniyada)'
+      tags:
+      - uzqr
   /uzum/security/oauth/token:
     post:
       consumes:
