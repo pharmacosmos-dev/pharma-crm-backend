@@ -67,6 +67,8 @@ type (
 		PaymeApiUrl      string `env-required:"true" yaml:"payme_api_url" env:"PAYME_API_URL"`
 		AlifApiUrl       string `env-required:"true" yaml:"alif_api_url" env:"ALIF_API_URL"`
 		AlifToken        string `env-required:"true" yaml:"alif_token"   env:"ALIF_TOKEN"`
+		UzqrApiUrl       string `yaml:"uzqr_api_url" env:"UZQR_API_URL"`
+		UzqrInn          string `yaml:"uzqr_inn" env:"UZQR_INN"`
 		OnecApiUrl       string `env-required:"true" yaml:"onec_api_url" env:"ONEC_API_URL"`
 		OnecApiUsername  string `env-required:"true" yaml:"onec_api_username" env:"ONEC_API_USERNAME"`
 		OnecApiPassword  string `env-required:"true" yaml:"onec_api_password" env:"ONEC_API_PASSWORD"`
@@ -125,6 +127,8 @@ func Load() Config {
 	c.Integration.UzumApiUrl = cast.ToString(GetOrReturnDefaultValue("UZUM_API_URL", "http://localhost:8080"))
 	c.Integration.AlifApiUrl = cast.ToString(GetOrReturnDefaultValue("ALIF_API_URL", "https://api-dev.alifpay.uz/v2"))
 	c.Integration.AlifToken = cast.ToString(GetOrReturnDefaultValue("ALIF_TOKEN", "6fb5619d-8c30-4e85-a1e3-3f4d142498a0"))
+	c.Integration.UzqrApiUrl = cast.ToString(GetOrReturnDefaultValue("UZQR_API_URL", "https://uzqr.uz"))
+	c.Integration.UzqrInn = cast.ToString(GetOrReturnDefaultValue("UZQR_INN", ""))
 	c.Integration.OnecApiUrl = cast.ToString(GetOrReturnDefaultValue("ONEC_API_URL", "http://localhost:8080"))
 	c.Integration.OnecApiUsername = cast.ToString(GetOrReturnDefaultValue("ONEC_API_USERNAME", "pharma"))
 	c.Integration.OnecApiPassword = cast.ToString(GetOrReturnDefaultValue("ONEC_API_PASSWORD", "password"))

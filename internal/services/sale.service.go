@@ -574,6 +574,15 @@ func (s *Services) FinalizeSale(ctx context.Context, req *domain.FinalSale) (res
 		return nil, err
 	}
 
+	// Yagona QR (UzQR): summa UzQR'da haqiqatan to'langan bo'lishi shart (kalit sozlangan dorixonada).
+	// Stage 7/8 da to'lov turlari bazadan tiklangan — ular birinchi /final da tekshirilgan.
+	if !paymentStarted {
+		if err := s.ensureUzqrPaid(ctx, tx, sale, req.UnifiedQr); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+	}
+
 	// validate product quantities (now with locked cart items)
 	err = s.validateSaleProductQuantity(ctx, tx, sale)
 	if err != nil {
@@ -1451,6 +1460,11 @@ func (s *Services) EposResult(ctx context.Context, req *domain.EposResponseReque
 		if sale.ServiceType == constants.ServiceTypeNoor {
 			go s.SendNoorOrderCompleted(sale.Id)
 		}
+	}
+
+	// Yagona QR (UzQR): fiskal chek havolasi to'lovga biriktiriladi (UzQR orqali to'lanmagan bo'lsa — no-op)
+	if sale.UnifiedQr > 0 {
+		go s.SendUzqrReceiptsForSale(sale.Id, fiscal.QrCodeUrl)
 	}
 
 	// Yangi oqim: to'lov /final da (fiskal ma'lumotsiz) o'tgan — Payme chekiga fiskal ma'lumot
