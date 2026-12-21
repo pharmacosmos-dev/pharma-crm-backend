@@ -1326,6 +1326,7 @@ func (s *Services) GetNoorProducts(params *domain.NoorQueryParam) ([]domain.Noor
 		p.name,
 		pb.barcode,
 		pb.mxik,
+		COALESCE(NULLIF(pb.unit_code, ''), p.unit_code, '') AS package_code,
 		p.photos,
 		p.unit_code,
 		p.description,
@@ -1356,7 +1357,7 @@ func (s *Services) GetNoorProducts(params *domain.NoorQueryParam) ([]domain.Noor
 		-- barcode va mxik product_barcodes'dan; INNER JOIN — ikkalasi ham bo'sh
 		-- bo'lmagan barcode'i yo'q mahsulotlar Noor'ga umuman yuborilmaydi.
 		JOIN LATERAL (
-			SELECT TRIM(barcode) AS barcode, TRIM(mxik) AS mxik
+			SELECT TRIM(barcode) AS barcode, TRIM(mxik) AS mxik, TRIM(unit_code) AS unit_code
 			FROM product_barcodes
 			WHERE product_id = p.id
 			  AND NULLIF(TRIM(barcode), '') IS NOT NULL
