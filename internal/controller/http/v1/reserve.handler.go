@@ -2,6 +2,8 @@ package v1
 
 import (
 	"context"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/pharma-crm-backend/domain"
@@ -247,6 +249,8 @@ func (h *ReserveHandler) UpdateStatus(c *gin.Context) {
 // @Description  Shundan keyin kassir/zaveduyushiy quick-add qilganda bu hujjatga qo'shilmaydi —
 // @Description  yangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.
 // @Description  done hujjat uchun 409, allaqachon checked bo'lsa ham 409.
+// @Description  role_type auto_order_manager bo'lsa faqat chorshanba va shanba (Toshkent vaqti)
+// @Description  ishlaydi, boshqa kunlari 403 "reserve.check_day_not_allowed".
 // @Tags         reserves
 // @Security     BearerAuth
 // @Accept       json
@@ -254,6 +258,7 @@ func (h *ReserveHandler) UpdateStatus(c *gin.Context) {
 // @Param        id  path  string  true  "Reserve ID"
 // @Success      200  {object}  v1.Response{data=domain.Reserve}
 // @Failure      401  {object}  v1.Response
+// @Failure      403  {object}  v1.Response
 // @Failure      404  {object}  v1.Response
 // @Failure      409  {object}  v1.Response
 // @Failure      500  {object}  v1.Response
@@ -263,6 +268,16 @@ func (h *ReserveHandler) MarkChecked(c *gin.Context) {
 	if user.UserId == "" {
 		handleServiceResponse(c, nil, domain.UnauthorizedError)
 		return
+	}
+
+	// auto_order_manager faqat chorshanba va shanba kunlari (Toshkent vaqti bo'yicha)
+	if strings.EqualFold(strings.TrimSpace(user.RoleType), domain.RoleTypeAutoOrderManager) {
+		switch time.Now().In(time.FixedZone("Asia/Tashkent", 5*60*60)).Weekday() {
+		case time.Wednesday, time.Saturday:
+		default:
+			handleServiceResponse(c, nil, domain.ReserveCheckDayNotAllowedError)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), constants.DefaultContextTimeout)

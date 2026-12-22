@@ -2161,6 +2161,8 @@ definitions:
         type: string
       name:
         type: string
+      package_code:
+        type: string
       photos:
         items:
           type: string
@@ -23997,6 +23999,8 @@ paths:
         Shundan keyin kassir/zaveduyushiy quick-add qilganda bu hujjatga qo'shilmaydi —
         yangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.
         done hujjat uchun 409, allaqachon checked bo'lsa ham 409.
+        role_type auto_order_manager bo'lsa faqat chorshanba va shanba (Toshkent vaqti)
+        ishlaydi, boshqa kunlari 403 "reserve.check_day_not_allowed".
       parameters:
       - description: Reserve ID
         in: path
@@ -24017,6 +24021,10 @@ paths:
               type: object
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/v1.Response'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/v1.Response'
         "404":

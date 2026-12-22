@@ -31083,7 +31083,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Menejer hujjatni tekshirib bo'ldi: new/checking -\u003e checked.\nShundan keyin kassir/zaveduyushiy quick-add qilganda bu hujjatga qo'shilmaydi —\nyangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.\ndone hujjat uchun 409, allaqachon checked bo'lsa ham 409.",
+                "description": "Menejer hujjatni tekshirib bo'ldi: new/checking -\u003e checked.\nShundan keyin kassir/zaveduyushiy quick-add qilganda bu hujjatga qo'shilmaydi —\nyangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.\ndone hujjat uchun 409, allaqachon checked bo'lsa ham 409.\nrole_type auto_order_manager bo'lsa faqat chorshanba va shanba (Toshkent vaqti)\nishlaydi, boshqa kunlari 403 \"reserve.check_day_not_allowed\".",
                 "consumes": [
                     "application/json"
                 ],
@@ -31124,6 +31124,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/v1.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/v1.Response"
                         }
@@ -43880,6 +43886,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "package_code": {
                     "type": "string"
                 },
                 "photos": {

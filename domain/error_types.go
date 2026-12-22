@@ -67,6 +67,9 @@ var (
 	EmployeeDeletedError   = NewError(http.StatusForbidden, "employee.deleted")
 	EmployeeBlockedError   = NewError(http.StatusForbidden, "employee.blocked")
 
+	// 403 – auto_order_manager hujjatni faqat chorshanba va shanba kunlari checked qila oladi
+	ReserveCheckDayNotAllowedError = NewError(http.StatusForbidden, "reserve.check_day_not_allowed")
+
 	// 408 - Timeout (vaqt yetmadi)
 	OTPExpiredError          = NewError(http.StatusRequestTimeout, "otp.expired")
 	PrescriptionExpiredError = NewError(http.StatusRequestTimeout, "prescription.expired")
