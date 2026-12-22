@@ -250,15 +250,15 @@ func (h *ReserveHandler) UpdateStatus(c *gin.Context) {
 // @Description  yangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.
 // @Description  done hujjat uchun 409, allaqachon checked bo'lsa ham 409.
 // @Description  role_type auto_order_manager bo'lsa faqat chorshanba va shanba (Toshkent vaqti)
-// @Description  ishlaydi, boshqa kunlari 403 "reserve.check_day_not_allowed".
+// @Description  ishlaydi, boshqa kunlari 400 "reserve.check_day_not_allowed".
 // @Tags         reserves
 // @Security     BearerAuth
 // @Accept       json
 // @Produce      json
 // @Param        id  path  string  true  "Reserve ID"
 // @Success      200  {object}  v1.Response{data=domain.Reserve}
+// @Failure      400  {object}  v1.Response
 // @Failure      401  {object}  v1.Response
-// @Failure      403  {object}  v1.Response
 // @Failure      404  {object}  v1.Response
 // @Failure      409  {object}  v1.Response
 // @Failure      500  {object}  v1.Response

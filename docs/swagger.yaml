@@ -24000,7 +24000,7 @@ paths:
         yangi 'new' hujjat ochiladi. 1C faqat 'checked' hujjatlarni oladi va 'done' qiladi.
         done hujjat uchun 409, allaqachon checked bo'lsa ham 409.
         role_type auto_order_manager bo'lsa faqat chorshanba va shanba (Toshkent vaqti)
-        ishlaydi, boshqa kunlari 403 "reserve.check_day_not_allowed".
+        ishlaydi, boshqa kunlari 400 "reserve.check_day_not_allowed".
       parameters:
       - description: Reserve ID
         in: path
@@ -24019,12 +24019,12 @@ paths:
                 data:
                   $ref: '#/definitions/domain.Reserve'
               type: object
-        "401":
-          description: Unauthorized
+        "400":
+          description: Bad Request
           schema:
             $ref: '#/definitions/v1.Response'
-        "403":
-          description: Forbidden
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/v1.Response'
         "404":
