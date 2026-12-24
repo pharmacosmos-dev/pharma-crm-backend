@@ -603,7 +603,9 @@ func (s *Services) GetImportsStats(ctx context.Context, params *domain.ImportQue
 			"SUM(im.scanned_sum) AS completed_received_vat_amount",
 		).
 		Table("imports im").
-		Joins("JOIN stores st ON im.store_id = st.id")
+		Joins("JOIN stores st ON im.store_id = st.id").
+		// faqat prihodlar (GetImports bilan bir xil) — inventory (2) va spisaniye (3) ham imports'da turadi
+		Where("im.entry_type = ?", 1)
 
 	if len(params.StoreIds) > 0 {
 		qb = qb.Where("im.store_id IN (?)", params.StoreIds)
