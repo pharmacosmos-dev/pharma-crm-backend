@@ -9,7 +9,7 @@ import "encoding/json"
 // region Liki'ga yuboriladigan body'lar
 
 // LikiProduct — POST /seller/products elementi.
-// code — products.id, keyingi barcha so'rovlarda tovar shu kod bilan bog'lanadi.
+// code — products.material_code, keyingi barcha so'rovlarda tovar shu kod bilan bog'lanadi.
 type LikiProduct struct {
 	Code       string `json:"code"`
 	NameUz     string `json:"name_uz"`

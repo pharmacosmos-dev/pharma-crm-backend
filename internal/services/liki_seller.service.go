@@ -133,6 +133,7 @@ func (s *Services) likiSend(ctx context.Context, path string, headers map[string
 func (s *Services) SendLikiProducts(ctx context.Context, storeId string) (*domain.LikiSendResult, error) {
 	var rows []struct {
 		Id       string `gorm:"column:id"`
+		Code     string `gorm:"column:code"`
 		NameUz   string `gorm:"column:name_uz"`
 		NameRu   string `gorm:"column:name_ru"`
 		Producer string `gorm:"column:producer"`
@@ -159,6 +160,7 @@ func (s *Services) SendLikiProducts(ctx context.Context, storeId string) (*domai
 	query := `
 	SELECT
 		p.id,
+		COALESCE(p.material_code::text, '') AS code,
 		COALESCE(NULLIF(TRIM(p.name_uz), ''), p.name) AS name_uz,
 		COALESCE(NULLIF(TRIM(p.name_ru), ''), p.name) AS name_ru,
 		COALESCE(TRIM(prod.name), '')                 AS producer,
@@ -204,6 +206,9 @@ func (s *Services) SendLikiProducts(ctx context.Context, storeId string) (*domai
 
 		nameUz, nameRu := strings.TrimSpace(r.NameUz), strings.TrimSpace(r.NameRu)
 		switch {
+		case r.Code == "" || r.Code == "0":
+			res.Skipped = append(res.Skipped, domain.LikiSkipped{Code: r.Id, Name: r.NameRu, Reason: "material_code is empty"})
+			continue
 		case nameUz == "" || nameRu == "":
 			res.Skipped = append(res.Skipped, domain.LikiSkipped{Code: r.Id, Name: r.NameRu, Reason: "name is empty"})
 			continue
@@ -213,7 +218,7 @@ func (s *Services) SendLikiProducts(ctx context.Context, storeId string) (*domai
 		}
 
 		products = append(products, domain.LikiProduct{
-			Code:       r.Id,
+			Code:       r.Code,
 			NameUz:     nameUz,
 			NameRu:     nameRu,
 			ProducerUz: producer,
@@ -409,7 +414,7 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 	}
 
 	var rows []struct {
-		ProductId    string  `gorm:"column:product_id"`
+		Code         string  `gorm:"column:code"`
 		Qty          int     `gorm:"column:qty"`
 		Price        float64 `gorm:"column:price"`
 		OfflinePrice float64 `gorm:"column:offline_price"`
@@ -417,7 +422,7 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 
 	query := `
 	SELECT DISTINCT ON (sp.product_id)
-		sp.product_id::text                  AS product_id,
+		p.material_code::text                AS code,
 		(sp.unit_quantity / p.unit_per_pack) AS qty,
 		ROUND(opp.retail_price)              AS price,
 		ROUND(COALESCE(sp.retail_price, 0))  AS offline_price
@@ -433,6 +438,8 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 	WHERE sp.store_id = ?
 	AND p.requires_prescription = false
 	AND p.unit_per_pack > 0
+	AND p.material_code IS NOT NULL
+	AND p.material_code <> 0
 	AND sp.unit_quantity >= p.unit_per_pack
 	AND opp.retail_price > 0
 	ORDER BY sp.product_id, sp.unit_quantity DESC;`
@@ -451,7 +458,7 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 
 	items := make([]domain.LikiAvailItem, 0, len(rows))
 	for _, r := range rows {
-		item := domain.LikiAvailItem{Code: r.ProductId, Qty: r.Qty, Price: r.Price}
+		item := domain.LikiAvailItem{Code: r.Code, Qty: r.Qty, Price: r.Price}
 		if r.OfflinePrice > 0 {
 			offline := r.OfflinePrice
 			item.PriceOffline = &offline

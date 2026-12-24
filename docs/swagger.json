@@ -16306,7 +16306,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Tovarlar ma'lumotnomasini Liki'ga yuboradi (Liki: POST /seller/products), 1000 tadan paket qilib.\nRetseptsiz va onlayn narxi (uzum) kiritilgan tovarlar yuboriladi. Tovar kodi — products.id.\nstore_id berilsa faqat shu aptekada kamida bitta butun qadog'i bor tovarlar yuboriladi.\nNomi yoki ishlab chiqaruvchisi (va davlati) yo'q tovarlar yuborilmaydi va skipped da qaytadi.\nbatches[].response — Liki javobi: 202 bo'lsa rad etilganlar errors[] da.",
+                "description": "Tovarlar ma'lumotnomasini Liki'ga yuboradi (Liki: POST /seller/products), 1000 tadan paket qilib.\nRetseptsiz va onlayn narxi (uzum) kiritilgan tovarlar yuboriladi. Tovar kodi — products.material_code, material_code siz tovar skipped da qaytadi.\nstore_id berilsa faqat shu aptekada kamida bitta butun qadog'i bor tovarlar yuboriladi.\nNomi yoki ishlab chiqaruvchisi (va davlati) yo'q tovarlar yuborilmaydi va skipped da qaytadi.\nbatches[].response — Liki javobi: 202 bo'lsa rad etilganlar errors[] da.",
                 "consumes": [
                     "application/json"
                 ],

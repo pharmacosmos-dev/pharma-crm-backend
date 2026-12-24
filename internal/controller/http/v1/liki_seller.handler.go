@@ -45,7 +45,7 @@ func likiSellerContext(c *gin.Context) (context.Context, context.CancelFunc) {
 // Send Products godoc
 // @Summary 	Send products to Liki
 // @Description Tovarlar ma'lumotnomasini Liki'ga yuboradi (Liki: POST /seller/products), 1000 tadan paket qilib.
-// @Description Retseptsiz va onlayn narxi (uzum) kiritilgan tovarlar yuboriladi. Tovar kodi — products.id.
+// @Description Retseptsiz va onlayn narxi (uzum) kiritilgan tovarlar yuboriladi. Tovar kodi — products.material_code, material_code siz tovar skipped da qaytadi.
 // @Description store_id berilsa faqat shu aptekada kamida bitta butun qadog'i bor tovarlar yuboriladi.
 // @Description Nomi yoki ishlab chiqaruvchisi (va davlati) yo'q tovarlar yuborilmaydi va skipped da qaytadi.
 // @Description batches[].response — Liki javobi: 202 bo'lsa rad etilganlar errors[] da.
