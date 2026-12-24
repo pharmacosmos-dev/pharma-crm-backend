@@ -22,8 +22,6 @@ type Import struct {
 	AcceptedCount     float64                    `gorm:"accepted_count" json:"accepted_count"`
 	AcceptedAmountVat float64                    `gorm:"accepted_amount_vat" json:"accepted_amount_vat"`
 	ReceivedAmountVat float64                    `gorm:"received_amount_vat" json:"received_amount_vat"`
-	ReceivedSupplyVat float64                    `gorm:"-" json:"received_supply_amount_vat"` // supply_price_vat bilan, faqat GetImports
-	AcceptedSupplyVat float64                    `gorm:"-" json:"accepted_supply_amount_vat"` // supply_price_vat bilan, faqat GetImports
 	CreatedBy         string                     `gorm:"created_by" json:"created_by"`
 	AcceptedBy        string                     `gorm:"accepted_by" json:"accepted_by"`
 	ImportDate        *time.Time                 `gorm:"import_date" json:"import_date"`

@@ -466,8 +466,6 @@ func (s *Services) GetImports(ctx context.Context, params *domain.ImportQueryPar
 		AcceptedCount     float64    `gorm:"accepted_count"`
 		AcceptedAmountVat float64    `gorm:"accepted_amount_vat"`
 		ReceivedAmountVat float64    `gorm:"received_amount_vat"`
-		ReceivedSupplyVat float64    `gorm:"column:received_supply_amount_vat"`
-		AcceptedSupplyVat float64    `gorm:"column:accepted_supply_amount_vat"`
 		CreatedAt         *time.Time `gorm:"created_at"`
 		UpdatedAt         *time.Time `gorm:"updated_at"`
 		StoreName         string     `gorm:"store_name"`
@@ -525,17 +523,7 @@ func (s *Services) GetImports(ctx context.Context, params *domain.ImportQueryPar
 		return nil, 0, domain.InternalServerError
 	}
 
-	// supply_price_vat bo'yicha summalar imports jadvalida saqlanmaydi — faqat qaytariladigan
-	// sahifa qatorlari uchun import_details dan hisoblanadi (count so'roviga qo'shilmaydi).
-	// Miqdor received_sum / scanned_sum dagi kabi: prihodda unit_per_pack ga bo'linmaydi.
 	err := qb.
-		Joins(`LEFT JOIN LATERAL (
-			SELECT
-				COALESCE(ROUND(SUM(COALESCE(d.received_count, 0) * COALESCE(d.supply_price_vat, 0)), 2), 0) AS received_supply_amount_vat,
-				COALESCE(ROUND(SUM(COALESCE(d.scanned_count, 0) * COALESCE(d.supply_price_vat, 0)), 2), 0) AS accepted_supply_amount_vat
-			FROM import_details d
-			WHERE d.import_id = im.id
-		) sup ON true`).
 		Select(
 			"im.id",
 			"im.public_id",
@@ -550,8 +538,6 @@ func (s *Services) GetImports(ctx context.Context, params *domain.ImportQueryPar
 			"im.received_sum AS received_amount_vat",
 			"im.scanned_count AS accepted_count",
 			"im.scanned_sum AS accepted_amount_vat",
-			"sup.received_supply_amount_vat",
-			"sup.accepted_supply_amount_vat",
 			"im.created_by",
 			"im.accepted_by",
 			"im.created_at",
@@ -584,8 +570,6 @@ func (s *Services) GetImports(ctx context.Context, params *domain.ImportQueryPar
 			ReceivedAmountVat: item.ReceivedAmountVat,
 			AcceptedCount:     item.AcceptedCount,
 			AcceptedAmountVat: item.AcceptedAmountVat,
-			ReceivedSupplyVat: item.ReceivedSupplyVat,
-			AcceptedSupplyVat: item.AcceptedSupplyVat,
 			CreatedBy:         item.CreatedBy,
 			AcceptedBy:        item.AcceptedBy,
 			CreatedAt:         item.CreatedAt,
