@@ -31,6 +31,11 @@ const (
 	likiPharmaciesBatchSize = 10000
 )
 
+// Liki hujjatda ixtiyoriy deydi, lekin amalda codifier yoki cityNameUZ siz aptekani rad etadi
+// ("The fiels city codifier or cityNameUZ is required"). stores da shahar ustuni yo'q,
+// shuning uchun hamma aptekaga shu nom yoziladi. Toshkentdan tashqari apteka qo'shilsa, buni o'zgartirish kerak.
+const likiCityName = "Tashkent"
+
 var likiWeekDays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 
 // region HTTP
@@ -358,6 +363,7 @@ func (s *Services) SendLikiPharmacies(ctx context.Context, storeIds []string) (*
 			Filial:             strings.TrimSpace(st.DetailedName),
 			Latitude:           lat,
 			Longitude:          long,
+			CityNameUz:         likiCityName,
 			LocalizedAddressUz: strings.TrimSpace(st.Address),
 			LocalizedAddressRu: strings.TrimSpace(st.Address),
 			Phone:              digitsOnly(st.Phone),
