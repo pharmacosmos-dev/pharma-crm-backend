@@ -494,6 +494,22 @@ func (s *Services) GetLikiOrders(ctx context.Context, mode string, params *domai
 	}
 
 	var res domain.LikiOrderListResponse
+
+	// Buyurtma bo'lmasa Liki hujjatdagi obyekt o'rniga bo'sh massiv "[]" qaytaradi.
+	// Massiv kelsa, uni buyurtmalar ro'yxati deb o'qiymiz.
+	if trimmed := bytes.TrimSpace(body); len(trimmed) == 0 || trimmed[0] == '[' {
+		if len(trimmed) > 0 {
+			if err = json.Unmarshal(trimmed, &res.List); err != nil {
+				s.log.Errorf("could not parse liki orders list response %q: %v", string(body), err)
+				return nil, domain.NewError(http.StatusBadGateway, "could not parse liki response: "+err.Error())
+			}
+		}
+		if res.List == nil {
+			res.List = []domain.LikiOrder{}
+		}
+		return &res, nil
+	}
+
 	if err = json.Unmarshal(body, &res); err != nil {
 		s.log.Errorf("could not parse liki orders list response %q: %v", string(body), err)
 		return nil, domain.NewError(http.StatusBadGateway, "could not parse liki response: "+err.Error())
