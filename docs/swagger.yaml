@@ -14489,7 +14489,7 @@ paths:
       consumes:
       - application/json
       description: |-
-        Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.id.
+        Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.store_code.
         store_ids bo'sh bo'lsa barcha faol aptekalar yuboriladi. Liki ularni 5 daqiqa ichida qo'llaydi.
         Koordinata stores.location ("lat,long") dan, ish vaqti stores.work_hours ("08:00-22:00") yoki is_fullday dan olinadi
         va haftaning 7 kuniga bir xil yoziladi. Bular noto'g'ri bo'lgan apteka yuborilmaydi va skipped da qaytadi.
@@ -14573,21 +14573,21 @@ paths:
       summary: Send products to Liki
       tags:
       - Liki Seller
-  /liki/seller/stocks/{store_id}:
+  /liki/seller/stocks/{store_code}:
     post:
       description: |-
-        Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_id}).
+        Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_code}).
         qty — eng katta partiyadagi butun qadoqlar soni (onlayn buyurtma bitta partiyadan yoziladi),
         price — online_products_price (uzum) narxi, priceOffline — store_products.retail_price.
         full_sync=true (default) bo'lsa Full-Sync: 1 yuboriladi: Liki paketda yo'q tovarlarni shu aptekadan o'chiradi.
         Javobdagi not_found_codes — Liki'da yo'q tovarlar (avval /liki/seller/products yuboring),
         not_linked_codes — Liki hali o'z katalogiga bog'lamagan tovarlar (ularning qoldig'i saqlanmaydi).
       parameters:
-      - description: Store ID
+      - description: Store code
         in: path
-        name: store_id
+        name: store_code
         required: true
-        type: string
+        type: integer
       - description: Full-Sync (default true)
         in: query
         name: full_sync

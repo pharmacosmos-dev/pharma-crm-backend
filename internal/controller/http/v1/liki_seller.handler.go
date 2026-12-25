@@ -30,7 +30,7 @@ func (h *LikiSellerHandler) LikiSellerRoutes(r *gin.RouterGroup) {
 	seller := r.Group("/liki/seller")
 	seller.POST("/products", h.SendProducts)
 	seller.POST("/pharmacies", h.SendPharmacies)
-	seller.POST("/stocks/:store_id", h.SendStocks)
+	seller.POST("/stocks/:store_code", h.SendStocks)
 	seller.GET("/orders/:mode", h.GetOrders)
 	seller.POST("/orders/status", h.SetOrderStatus)
 }
@@ -85,7 +85,7 @@ func (h *LikiSellerHandler) SendProducts(c *gin.Context) {
 
 // Send Pharmacies godoc
 // @Summary 	Send pharmacies to Liki
-// @Description Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.id.
+// @Description Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.store_code.
 // @Description store_ids bo'sh bo'lsa barcha faol aptekalar yuboriladi. Liki ularni 5 daqiqa ichida qo'llaydi.
 // @Description Koordinata stores.location ("lat,long") dan, ish vaqti stores.work_hours ("08:00-22:00") yoki is_fullday dan olinadi
 // @Description va haftaning 7 kuniga bir xil yoziladi. Bular noto'g'ri bo'lgan apteka yuborilmaydi va skipped da qaytadi.
@@ -128,7 +128,7 @@ func (h *LikiSellerHandler) SendPharmacies(c *gin.Context) {
 
 // Send Stocks godoc
 // @Summary 	Send store stock and prices to Liki
-// @Description Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_id}).
+// @Description Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_code}).
 // @Description qty — eng katta partiyadagi butun qadoqlar soni (onlayn buyurtma bitta partiyadan yoziladi),
 // @Description price — online_products_price (uzum) narxi, priceOffline — store_products.retail_price.
 // @Description full_sync=true (default) bo'lsa Full-Sync: 1 yuboriladi: Liki paketda yo'q tovarlarni shu aptekadan o'chiradi.
@@ -137,18 +137,18 @@ func (h *LikiSellerHandler) SendPharmacies(c *gin.Context) {
 // @Tags 		Liki Seller
 // @Security    BearerAuth
 // @Produce 	json
-// @Param 		store_id 	path 	string 	true 	"Store ID"
+// @Param 		store_code 	path 	int 	true 	"Store code"
 // @Param 		full_sync 	query 	bool 	false 	"Full-Sync (default true)"
 // @Success 	200 {object} Response{data=domain.LikiSendResult}
 // @Failure 	400 {object} Response
 // @Failure 	404 {object} Response
 // @Failure 	424 {object} Response "LIKI_API_TOKEN sozlanmagan"
 // @Failure 	502 {object} Response "Liki xato qaytardi"
-// @Router 		/liki/seller/stocks/{store_id} [POST]
+// @Router 		/liki/seller/stocks/{store_code} [POST]
 func (h *LikiSellerHandler) SendStocks(c *gin.Context) {
-	storeId := strings.TrimSpace(c.Param("store_id"))
-	if _, err := uuid.Parse(storeId); err != nil {
-		handleResponse(c, BadRequest, "invalid store_id")
+	storeCode := strings.TrimSpace(c.Param("store_code"))
+	if _, err := strconv.Atoi(storeCode); err != nil {
+		handleResponse(c, BadRequest, "invalid store_code")
 		return
 	}
 
@@ -165,7 +165,7 @@ func (h *LikiSellerHandler) SendStocks(c *gin.Context) {
 	ctx, cancel := likiSellerContext(c)
 	defer cancel()
 
-	res, err := h.service.SendLikiStocks(ctx, storeId, fullSync)
+	res, err := h.service.SendLikiStocks(ctx, storeCode, fullSync)
 	handleLikiSellerResponse(c, res, err)
 }
 

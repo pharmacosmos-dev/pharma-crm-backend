@@ -16245,7 +16245,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.id.\nstore_ids bo'sh bo'lsa barcha faol aptekalar yuboriladi. Liki ularni 5 daqiqa ichida qo'llaydi.\nKoordinata stores.location (\"lat,long\") dan, ish vaqti stores.work_hours (\"08:00-22:00\") yoki is_fullday dan olinadi\nva haftaning 7 kuniga bir xil yoziladi. Bular noto'g'ri bo'lgan apteka yuborilmaydi va skipped da qaytadi.",
+                "description": "Aptekalarni Liki'ga yuboradi (Liki: POST /seller/pharmacies/import). Apteka kodi — stores.store_code.\nstore_ids bo'sh bo'lsa barcha faol aptekalar yuboriladi. Liki ularni 5 daqiqa ichida qo'llaydi.\nKoordinata stores.location (\"lat,long\") dan, ish vaqti stores.work_hours (\"08:00-22:00\") yoki is_fullday dan olinadi\nva haftaning 7 kuniga bir xil yoziladi. Bular noto'g'ri bo'lgan apteka yuborilmaydi va skipped da qaytadi.",
                 "consumes": [
                     "application/json"
                 ],
@@ -16374,14 +16374,14 @@ const docTemplate = `{
                 }
             }
         },
-        "/liki/seller/stocks/{store_id}": {
+        "/liki/seller/stocks/{store_code}": {
             "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_id}).\nqty — eng katta partiyadagi butun qadoqlar soni (onlayn buyurtma bitta partiyadan yoziladi),\nprice — online_products_price (uzum) narxi, priceOffline — store_products.retail_price.\nfull_sync=true (default) bo'lsa Full-Sync: 1 yuboriladi: Liki paketda yo'q tovarlarni shu aptekadan o'chiradi.\nJavobdagi not_found_codes — Liki'da yo'q tovarlar (avval /liki/seller/products yuboring),\nnot_linked_codes — Liki hali o'z katalogiga bog'lamagan tovarlar (ularning qoldig'i saqlanmaydi).",
+                "description": "Aptekadagi qoldiq va narxni Liki'ga yuboradi (Liki: POST /seller/avail/pharmacies/{store_code}).\nqty — eng katta partiyadagi butun qadoqlar soni (onlayn buyurtma bitta partiyadan yoziladi),\nprice — online_products_price (uzum) narxi, priceOffline — store_products.retail_price.\nfull_sync=true (default) bo'lsa Full-Sync: 1 yuboriladi: Liki paketda yo'q tovarlarni shu aptekadan o'chiradi.\nJavobdagi not_found_codes — Liki'da yo'q tovarlar (avval /liki/seller/products yuboring),\nnot_linked_codes — Liki hali o'z katalogiga bog'lamagan tovarlar (ularning qoldig'i saqlanmaydi).",
                 "produces": [
                     "application/json"
                 ],
@@ -16391,9 +16391,9 @@ const docTemplate = `{
                 "summary": "Send store stock and prices to Liki",
                 "parameters": [
                     {
-                        "type": "string",
-                        "description": "Store ID",
-                        "name": "store_id",
+                        "type": "integer",
+                        "description": "Store code",
+                        "name": "store_code",
                         "in": "path",
                         "required": true
                     },

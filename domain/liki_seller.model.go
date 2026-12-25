@@ -21,7 +21,7 @@ type LikiProduct struct {
 }
 
 // LikiPharmacy — POST /seller/pharmacies/import elementi.
-// code — stores.id, keyin /seller/avail/pharmacies/{pharmacy_code} va buyurtmalarda shu kod keladi.
+// code — stores.store_code, keyin /seller/avail/pharmacies/{pharmacy_code} va buyurtmalarda shu kod keladi.
 type LikiPharmacy struct {
 	Code               string                 `json:"code"`
 	NameUz             string                 `json:"nameUZ"`

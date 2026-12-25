@@ -309,13 +309,13 @@ func digitsOnly(v string) string {
 }
 
 // SendLikiPharmacies aptekalarni Liki'ga yuboradi (POST /seller/pharmacies/import).
-// storeIds bo'sh bo'lsa barcha faol aptekalar yuboriladi. Apteka kodi — stores.id.
+// storeIds bo'sh bo'lsa barcha faol aptekalar yuboriladi. Apteka kodi — stores.store_code.
 // Liki ma'lumotni fon rejimida 5 daqiqa ichida qo'llaydi.
 func (s *Services) SendLikiPharmacies(ctx context.Context, storeIds []string) (*domain.LikiSendResult, error) {
 	var stores []domain.Store
 
 	q := s.db.WithContext(ctx).Table("stores").
-		Select("id, name, detailed_name, phone, address, location, work_hours, is_fullday").
+		Select("id, store_code, name, detailed_name, phone, address, location, work_hours, is_fullday").
 		Where("is_active = true")
 	if len(storeIds) > 0 {
 		q = q.Where("id IN (?)", storeIds)
@@ -362,7 +362,7 @@ func (s *Services) SendLikiPharmacies(ctx context.Context, storeIds []string) (*
 		}
 
 		pharmacies = append(pharmacies, domain.LikiPharmacy{
-			Code:               st.Id,
+			Code:               strconv.Itoa(st.StoreCode),
 			NameUz:             name,
 			NameRu:             name,
 			Filial:             strings.TrimSpace(st.DetailedName),
@@ -394,7 +394,7 @@ func (s *Services) SendLikiPharmacies(ctx context.Context, storeIds []string) (*
 
 // region Stocks
 
-// SendLikiStocks aptekadagi qoldiq va narxni Liki'ga yuboradi (POST /seller/avail/pharmacies/{store_id}).
+// SendLikiStocks aptekadagi qoldiq va narxni Liki'ga yuboradi (POST /seller/avail/pharmacies/{store_code}).
 //
 // qty — eng katta partiyadagi butun qadoqlar soni: onlayn buyurtma ham bitta partiyadan yoziladi
 // (GetOrCheckOnlineCartItems), /v1/liki/store-product/quantity bilan bir xil. Bron qilingan
@@ -403,14 +403,14 @@ func (s *Services) SendLikiPharmacies(ctx context.Context, storeIds []string) (*
 //
 // fullSync bo'lsa Full-Sync: 1 yuboriladi va Liki bu paketda yo'q tovarlarni aptekadan o'chiradi,
 // shuning uchun bunday paket bo'laklarga bo'linmaydi — hammasi bitta so'rovda ketadi.
-func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync bool) (*domain.LikiSendResult, error) {
+func (s *Services) SendLikiStocks(ctx context.Context, storeCode string, fullSync bool) (*domain.LikiSendResult, error) {
 	var exists bool
-	if err := s.db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM stores WHERE id = ?)", storeId).Scan(&exists).Error; err != nil {
-		s.log.Errorf("could not check store %s for liki stock sync: %v", storeId, err)
+	if err := s.db.WithContext(ctx).Raw("SELECT EXISTS (SELECT 1 FROM stores WHERE store_code = ?)", storeCode).Scan(&exists).Error; err != nil {
+		s.log.Errorf("could not check store_code %s for liki stock sync: %v", storeCode, err)
 		return nil, domain.InternalServerError
 	}
 	if !exists {
-		return nil, domain.NewError(http.StatusNotFound, "store not found")
+		return nil, domain.NewError(http.StatusNotFound, "store_code not found")
 	}
 
 	var rows []struct {
@@ -435,7 +435,7 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 		ORDER BY created_at DESC
 		LIMIT 1
 	) opp ON TRUE
-	WHERE sp.store_id = ?
+	WHERE sp.store_id = (SELECT id FROM stores WHERE store_code = ? LIMIT 1)
 	AND p.requires_prescription = false
 	AND p.unit_per_pack > 0
 	AND p.material_code IS NOT NULL
@@ -444,8 +444,8 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 	AND opp.retail_price > 0
 	ORDER BY sp.product_id, sp.unit_quantity DESC;`
 
-	if err := s.db.WithContext(ctx).Raw(query, constants.ServiceTypeUzum, storeId).Scan(&rows).Error; err != nil {
-		s.log.Errorf("could not get store_products of store %s for liki stock sync: %v", storeId, err)
+	if err := s.db.WithContext(ctx).Raw(query, constants.ServiceTypeUzum, storeCode).Scan(&rows).Error; err != nil {
+		s.log.Errorf("could not get store_products of store_code %s for liki stock sync: %v", storeCode, err)
 		return nil, domain.InternalServerError
 	}
 
@@ -471,14 +471,14 @@ func (s *Services) SendLikiStocks(ctx context.Context, storeId string, fullSync 
 		headers = map[string]string{"Full-Sync": "1"}
 	}
 
-	batch, err := s.likiSend(ctx, "/seller/avail/pharmacies/"+url.PathEscape(storeId), headers, items, len(items))
+	batch, err := s.likiSend(ctx, "/seller/avail/pharmacies/"+url.PathEscape(storeCode), headers, items, len(items))
 	if err != nil {
 		return res, err
 	}
 	res.Batches = append(res.Batches, batch)
 	res.Sent = len(items)
 
-	s.log.Infof("liki stock sync of store %s: sent %d (full_sync %v)", storeId, res.Sent, fullSync)
+	s.log.Infof("liki stock sync of store_code %s: sent %d (full_sync %v)", storeCode, res.Sent, fullSync)
 	return res, nil
 }
 
